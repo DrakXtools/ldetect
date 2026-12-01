@@ -6,6 +6,6 @@ includedir=@INCLUDEDIR@/ldetect
 Name: ldetect
 Description: Light hardware detection library
 Version: @VERSION@
-Cflags: -I${includedir} 
-Libs: -L${libdir} -lldetect
+Cflags: -I"${includedir}"
+Libs: -L"${libdir}" -lldetect
 Requires.private: @REQUIRES@
