@@ -3,6 +3,7 @@
 #include "pci.h"
 #include "usb.h"
 #include <cstdlib>
+#include <fstream>
 #include <iostream>
 #include <typeinfo>
 
@@ -54,8 +55,24 @@ int main(int argc, char **argv) {
     require(ldetect::usb_class2text(0xff0102).class_text.empty(), "vendor-specific USB class");
     ldetect::dmi dmi;
     dmi.probe();
+    require(dmi.size() == 3, "DMI rules match both machines");
+    bool foundDell = false, foundBoard = false, foundToshiba = false;
+    for (std::size_t i = 0; i < dmi.size(); ++i) {
+        const auto &machine = dmi[i];
+        if (machine.module == "i8k" && machine.text == "Dell Inc.|Latitude D620") foundDell = true;
+        if (machine.module == "board_driver" && machine.text == "Acme|Rev A") {
+            require(foundDell, "DMI table order within a machine");
+            foundBoard = true;
+        }
+        if (machine.module == "toshiba" && machine.text == "TOSHIBA|TOSHIBA") foundToshiba = true;
+    }
+    require(foundDell && foundBoard && foundToshiba, "DMI labels, sysfs names and descriptions");
+    auto productPath = std::string(std::getenv("LDETECT_SYSFS_ROOT")) + "/class/dmi/id/product_name";
+    std::ofstream(productPath) << "Other model\n";
     dmi.probe();
-    require(dmi.size() == 1 && dmi[0].module == "test_dmi", "DMI prefix and repeated scan");
+    require(dmi.size() == 2, "DMI reads attributes again on refresh");
+    for (std::size_t i = 0; i < dmi.size(); ++i) require(dmi[i].module != "i8k", "DMI drops stale product");
+    std::ofstream(productPath) << "Latitude D620\n";
     ldetect::hid hid;
     hid.probe();
 #ifdef __cpp_rtti

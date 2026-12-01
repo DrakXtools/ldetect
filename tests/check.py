@@ -32,7 +32,14 @@ with tempfile.TemporaryDirectory() as tmp:
     tables = base / "ldetect-lst"
     put(tables / "pcitable", '0x1234\t0x5678\t"generic"\n'
         '0x1234\t0x5678\t0xabcd\t0xef01\t"fixture_driver"')
-    put(tables / "dmitable", "sys_vendor: Acme.*\n  product_name: Notebook\n  => Module: test_dmi")
+    put(tables / "dmitable",
+        "System/Manufacturer: Dell .*\n"
+        "  System/Product Name: Inspiron.*\n  => Module: i8k\n  => Pkg: i8kutils\n"
+        "  System/Product Name: Latitude.*\n  => Module: i8k\n"
+        "System/Manufacturer: TOSHIBA\n"
+        "  BIOS/Vendor: TOSHIBA\n  => Module: toshiba\n"
+        "board_vendor: Acme\n   Base Board/Product Name: Rev A\n"
+        "   => Type: laptop\n   => Module: board_driver")
     # Split the first vendor ID across an 8 KiB read and end the final
     # product at EOF. Include a product name longer than two read blocks.
     ids = base / "ids"
@@ -51,8 +58,14 @@ with tempfile.TemporaryDirectory() as tmp:
     for field, value in {"bInterfaceClass": "03", "bInterfaceSubClass": "01",
                          "bInterfaceProtocol": "02"}.items():
         put(usb / "10-2:1.4" / field, value + "\n")
-    put(sysfs / "class/dmi/id/sys_vendor", "Acme Inc\n")
-    put(sysfs / "class/dmi/id/product_name", "Notebook\n")
+    dell = sysfs / "class/dmi/id"
+    put(dell / "sys_vendor", "Dell Inc.\n")
+    put(dell / "product_name", "Latitude D620\n")
+    put(dell / "board_vendor", "Acme\n")
+    put(dell / "board_name", "Rev A\n")
+    toshiba = sysfs / "class/dmi/other"
+    put(toshiba / "sys_vendor", "TOSHIBA\n")
+    put(toshiba / "bios_vendor", "TOSHIBA\n")
     env = dict(os.environ, SHARE_PATH=str(base), LDETECT_SYSFS_ROOT=str(sysfs),
                LDETECT_USB_IDS=str(base / "ids"))
     subprocess.run([api, proc], check=True, env=env, timeout=15)
