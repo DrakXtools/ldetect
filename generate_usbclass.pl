@@ -60,9 +60,11 @@ const char *lookup(uint32_t key) {
 usb_class_text usb_class2text(uint32_t id) {
     id &= 0xffffff;
     if ((id >> 16) == 0xff) return {};
-    return {lookup((id & 0xff0000) << 2),
-            lookup(((id & 0xffff00) << 2) | 1),
-            lookup((id << 2) | 2)};
+    const char *cls = lookup((id & 0xff0000) << 2);
+    if (!*cls) return {};
+    const char *sub = lookup(((id & 0xffff00) << 2) | 1);
+    if (!*sub) return {cls};
+    return {cls, sub, lookup((id << 2) | 2)};
 }
 }
 CPP
