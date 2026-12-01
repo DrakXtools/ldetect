@@ -43,6 +43,7 @@ std::vector<rule> readRules() {
     attribute first, second;
     std::string line;
     while (std::getline(*stream, line)) {
+        if (line.ends_with('\r')) line.pop_back();
         auto indent = line.find_first_not_of(" \t");
         if (indent == line.npos || line[indent] == '#') continue;
         auto colon = line.find(':', indent);
@@ -52,7 +53,6 @@ std::vector<rule> readRules() {
         auto start = line.find_first_not_of(" \t", colon + 1);
         if (start == line.npos) continue;
         auto value = std::string_view(line).substr(start);
-        if (value.ends_with('\r')) value.remove_suffix(1);
         if (key == "=> Module") {
             if (indent && !first.file.empty() && !second.file.empty())
                 rules.push_back({first, second, std::string(value)});
