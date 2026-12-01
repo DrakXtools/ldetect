@@ -92,6 +92,11 @@ int main(int argc, char **argv) {
     std::ofstream(productPath) << "Latitude D620\n";
     ldetect::hid hid;
     hid.probe();
+    require(hid.size() == 2, "HID devices sharing a driver");
+    require(hid[0].module == "ldetect_fixture_driver" && hid[1].module == hid[0].module,
+            "shared HID driver");
+    require((hid[0].text == "keyboard" && hid[1].text == "mouse") ||
+            (hid[1].text == "keyboard" && hid[0].text == "mouse"), "distinct HID device names");
 #ifdef __cpp_rtti
     ldetect::bus *buses[] = {&devices, &usb, &hid, &dmi};
     require(typeid(*buses[0]) == typeid(ldetect::pci) && dynamic_cast<ldetect::usb *>(buses[1]) == &usb
