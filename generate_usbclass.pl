@@ -43,16 +43,17 @@ for my $key (@keys) {
     $name =~ s/([\\"])/\\$1/g;
     print qq{    "$name\\0"\n};
 }
-print ";\nstruct usbClass { uint32_t key, offset; };\nconstexpr usbClass classes[] = {\n";
-for my $key (@keys) {
-    printf "    {0x%x, %d},\n", $key, $offset{$names{$key}};
-}
+print ";\nconstexpr uint32_t keys[] = {\n";
+printf "    0x%x,\n", $_ for @keys;
+# Separate arrays avoid padding each offset to the alignment of a key.
+my $offset_type = $size <= 65536 ? 'uint16_t' : 'uint32_t';
+print "};\nconstexpr $offset_type offsets[] = {\n";
+printf "    %d,\n", $offset{$names{$_}} for @keys;
 print <<'CPP';
 };
 const char *lookup(uint32_t key) {
-    auto it = std::lower_bound(std::begin(classes), std::end(classes), key,
-        [](auto cls, auto value) { return cls.key < value; });
-    return it != std::end(classes) && it->key == key ? names + it->offset : "";
+    auto it = std::lower_bound(std::begin(keys), std::end(keys), key);
+    return it != std::end(keys) && *it == key ? names + offsets[it - keys] : "";
 }
 }
 
