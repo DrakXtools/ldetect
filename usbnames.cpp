@@ -51,25 +51,25 @@ void usbNames::select(const std::vector<usbEntry> &devices, const char *path) {
 
 void usbNames::load(const std::string &path, bool selectedOnly) {
     auto file = i_open(path);
-    std::string line;
     uint16_t vendor = 0;
     bool haveVendor = false;
-    while (std::getline(*file, line)) {
-        std::string_view field(line);
-        if (field.empty() || field.front() == '#') continue;
-        bool product = field.front() == '\t';
+    auto parseLine = [&](std::string_view line) {
+        if (line.empty() || line.front() == '#') return;
+        const bool product = line.front() == '\t';
         if (product) {
-            if (!haveVendor) continue;
-            field.remove_prefix(1);
+            if (!haveVendor) return;
+            line.remove_prefix(1);
         } else {
             haveVendor = false;
         }
+
+        if (line.size() < 6 || (line[4] != ' ' && line[4] != '\t')) return;
         uint16_t id;
-        if (field.size() < 6 || (field[4] != ' ' && field[4] != '\t') ||
-            !parseNumber(field.substr(0, 4), id, 16)) continue;
-        auto first = field.find_first_not_of(" \t", 4);
-        if (first == field.npos) continue;
-        auto name = field.substr(first);
+        auto [end, error] = std::from_chars(line.data(), line.data() + 4, id, 16);
+        if (error != std::errc{} || end != line.data() + 4) return;
+        auto first = line.find_first_not_of(" \t", 4);
+        if (first == line.npos) return;
+        auto name = line.substr(first);
         if (name.ends_with('\r')) name.remove_suffix(1);
         if (product) {
             const auto key = std::pair(vendor, id);
@@ -79,6 +79,27 @@ void usbNames::load(const std::string &path, bool selectedOnly) {
             haveVendor = !selectedOnly || _vendors.contains(id);
             if (haveVendor) _vendors[id] = name;
         }
+    };
+
+    // Parse views into the input block. Only lines crossing a block boundary
+    // need a temporary string. Preserve the last line even without a newline.
+    char block[8192];
+    std::string partial;
+    while (file->read(block, sizeof(block)) || file->gcount()) {
+        std::string_view data(block, file->gcount());
+        for (auto newline = data.find('\n'); newline != data.npos; newline = data.find('\n')) {
+            auto line = data.substr(0, newline);
+            if (partial.empty()) {
+                parseLine(line);
+            } else {
+                partial.append(line);
+                parseLine(partial);
+                partial.clear();
+            }
+            data.remove_prefix(newline + 1);
+        }
+        partial.append(data);
     }
+    if (!partial.empty()) parseLine(partial);
 }
 }

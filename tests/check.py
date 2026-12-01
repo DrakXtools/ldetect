@@ -33,7 +33,15 @@ with tempfile.TemporaryDirectory() as tmp:
     put(tables / "pcitable", '0x1234\t0x5678\t"generic"\n'
         '0x1234\t0x5678\t0xabcd\t0xef01\t"fixture_driver"')
     put(tables / "dmitable", "sys_vendor: Acme.*\n  product_name: Notebook\n  => Module: test_dmi")
-    put(base / "ids", "1234  Database Vendor\n\tffff  Another Product")
+    # Split the first vendor ID across an 8 KiB read and end the final
+    # product at EOF. Include a product name longer than two read blocks.
+    ids = base / "ids"
+    put(ids, "#" + "x" * 8188 + "\n"
+        "1234  Database Vendor\r\n\tffff  First spelling\n"
+        "\tabcd  " + "X" * 17000 + "\r\n"
+        "\t\t123  Nested interface\n"
+        "abcd  Different vendor\n\t1234  Not ours\n"
+        "1234  Database Vendor\n\tffff  Another Product")
     sysfs = base / "sys"
     usb = sysfs / "bus/usb/devices"
     for field, value in {"idVendor": "1234", "idProduct": "5678", "busnum": "10",
@@ -52,6 +60,9 @@ with tempfile.TemporaryDirectory() as tmp:
         for table in [tables / "pcitable", tables / "dmitable"]:
             table.with_suffix(".gz").write_bytes(gzip.compress(table.read_bytes()))
             table.unlink()
+        compressed_ids = ids.with_suffix(".gz")
+        compressed_ids.write_bytes(gzip.compress(ids.read_bytes()))
+        env["LDETECT_USB_IDS"] = str(compressed_ids)
         subprocess.run([api, proc], check=True, env=env, timeout=15)
     if "--cli" in sys.argv:
         cli = subprocess.check_output([root / "lspcidrake", "-v", "-p", proc], env=env,
