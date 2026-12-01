@@ -20,7 +20,8 @@ def put(path, value):
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
     proc = base / "proc"
-    put(proc / "devices", "0000 12345678 0 0 0 0 0 0 0\n")
+    put(proc / "devices", "".join(f"{slot << 3:04x} 12345678 0 0 0 0 0 0 0\n"
+                                  for slot in range(4)))
     config = bytearray(256)
     struct.pack_into("<HH", config, 0, 0x1234, 0x5678)
     config[8] = 7
@@ -28,10 +29,27 @@ with tempfile.TemporaryDirectory() as tmp:
     struct.pack_into("<HH", config, 0x2c, 0xabcd, 0xef01)
     (proc / "00").mkdir()
     (proc / "00/00.0").write_bytes(config)
+    # Type 1 uses 0x2c for a memory window. Only the optional SSVID
+    # capability carries the subsystem IDs. Set the multifunction bit too.
+    config[0x0e] = 0x81
+    config[0x0a:0x0c] = bytes([4, 6])
+    (proc / "00/01.0").write_bytes(config)
+    config[0x06] = 0x10
+    config[0x34] = 0x50
+    config[0x50] = 0x0d
+    struct.pack_into("<HH", config, 0x54, 0x4321, 0xdcba)
+    (proc / "00/02.0").write_bytes(config)
+    config[0x0e] = 2
+    config[0x0a] = 7
+    config[0x06] = 0
+    struct.pack_into("<HH", config, 0x40, 0xbeef, 0xcafe)
+    (proc / "00/03.0").write_bytes(config)
 
     tables = base / "ldetect-lst"
     put(tables / "pcitable", '0x1234\t0x5678\t"generic"\n'
-        '0x1234\t0x5678\t0xabcd\t0xef01\t"fixture_driver"')
+        '0x1234\t0x5678\t0xabcd\t0xef01\t"fixture_driver"\n'
+        '0x1234\t0x5678\t0x4321\t0xdcba\t"bridge_driver"\n'
+        '0x1234\t0x5678\t0xbeef\t0xcafe\t"cardbus_driver"')
     put(tables / "dmitable",
         "System/Manufacturer: Dell .*\n"
         "  System/Product Name: Inspiron.*\n  => Module: i8k\n  => Pkg: i8kutils\n"
@@ -81,7 +99,7 @@ with tempfile.TemporaryDirectory() as tmp:
         cli = subprocess.check_output([root / "lspcidrake", "-v", "-p", proc], env=env,
                                       text=True, timeout=15)
         assert "fixture_driver" in cli and "vendor:1234 device:5678" in cli
-        assert len(cli.splitlines()) == 1
+        assert len(cli.splitlines()) == 4
     if "--perl" in sys.argv:
         subprocess.run(["perl", "-Mblib", "-MLDetect", "-e", """
             my ($entry) = LDetect::usb_probe();

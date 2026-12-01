@@ -15,16 +15,24 @@ int main(int argc, char **argv) {
     require(argc == 2, "expected PCI fixture path");
     ldetect::pci devices(argv[1]);
     devices.probe();
-    require(devices.size() == 1, "PCI fixture");
-    const auto &entry = devices[0];
-    require(entry.vendor == 0x1234 && entry.device == 0x5678 && entry.pci_revision == 7, "PCI config");
-    require(entry.module == "fixture_driver", "subsystem-specific module overrides generic");
+    require(devices.size() == 4, "PCI fixture");
+    const char *drivers[] = {"fixture_driver", "generic", "bridge_driver", "cardbus_driver"};
+    const uint16_t subvendors[] = {0xabcd, 0xffff, 0x4321, 0xbeef};
+    const uint16_t subdevices[] = {0xef01, 0xffff, 0xdcba, 0xcafe};
+    for (std::size_t i = 0; i < devices.size(); ++i) {
+        const auto &entry = devices[i];
+        require(entry.vendor == 0x1234 && entry.device == 0x5678 && entry.pci_revision == 7, "PCI config");
+        auto slot = entry.pciusb_device;
+        require(slot < 4 && entry.subvendor == subvendors[slot] && entry.subdevice == subdevices[slot],
+                "PCI subsystem IDs follow the header layout");
+        require(entry.module == drivers[slot], "subsystem-specific module selection");
+    }
     ldetect::pci copy(devices), assigned(argv[1]);
     assigned = copy;
     assigned = assigned;
     copy.probe();
     devices.probe();
-    require(copy.size() == 1 && devices.size() == 1 && assigned.size() == 1, "repeat probes and copies");
+    require(copy.size() == 4 && devices.size() == 4 && assigned.size() == 4, "repeat probes and copies");
     const auto &name = assigned.getDescription(0x1234, 0x5678);
     require(name.find('|') != name.npos, "PCI description");
     auto before = name;
