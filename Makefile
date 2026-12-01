@@ -147,7 +147,10 @@ dist-svn:
 	rm -rf $(NAME)-$(VERSION)
 
 dist-git:
-	git archive --prefix=$(NAME)-$(VERSION)/ HEAD | xz -v > $(NAME)-$(VERSION).tar.xz
+	@archive="$(NAME)-$(VERSION).tar.xz"; tmp="$$archive.$$$$.tmp"; \
+		trap 'rm -f "$$tmp"' 0; \
+		git -c tar.tar.xz.command='xz -vc' archive --format=tar.xz \
+			--prefix="$(NAME)-$(VERSION)/" HEAD > "$$tmp" && mv -f "$$tmp" "$$archive"
 
 
 log:
