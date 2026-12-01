@@ -26,7 +26,6 @@ with Path(sys.argv[1]).open("w") as out:
 
 namespace ldetect {
 namespace {
-struct pciClass { uint16_t id, offset; };
 constexpr char names[] =
 ''')
     offset = 0
@@ -35,9 +34,9 @@ constexpr char names[] =
         out.write(f'    "{name}\\0"\n')
         rows.append(f"    {{0x{ident:04x}, {offset}}},\n")
         offset += len(name) + 1
-    if offset > 65536:
-        sys.exit("PCI class names exceed 16-bit offsets")
-    out.write(";\nconstexpr pciClass classes[] = {\n" + "".join(rows))
+    offset_type = "uint16_t" if offset <= 65536 else "uint32_t"
+    out.write(f";\nstruct pciClass {{ uint16_t id; {offset_type} offset; }};\n")
+    out.write("constexpr pciClass classes[] = {\n" + "".join(rows))
     out.write('''};
 }
 

@@ -3,6 +3,7 @@
 import gzip
 import os
 from pathlib import Path
+import shlex
 import struct
 import subprocess
 import sys
@@ -17,8 +18,25 @@ def put(path, value):
     path.write_text(value)
 
 
+def check_large_pci_class_table(base):
+    header = base / "classes.h"
+    header.write_text("#define PCI_CLASS_NOT_DEFINED 0x0000\n" + "".join(
+        f"#define PCI_CLASS_SYNTHETIC_ENTRY_{i:05d} 0x{i:04x}\n" for i in range(1, 5001)))
+    generated = base / "pciclass.cpp"
+    subprocess.run([sys.executable, root / "generate_pciclass.py", generated, header], check=True)
+    client = base / "lookup.cpp"
+    client.write_text('#include "pci.h"\nint main() {\n'
+                      '    return ldetect::pci_class2text(5000) != "SYNTHETIC_ENTRY_05000";\n}\n')
+    compiler = shlex.split(os.environ.get("CXX", "g++"))
+    standard = shlex.split(os.environ.get("CXXSTD", "-std=gnu++26"))
+    binary = base / "lookup"
+    subprocess.run([*compiler, *standard, "-I", root, generated, client, "-o", binary], check=True)
+    subprocess.run([binary], check=True)
+
+
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
+    check_large_pci_class_table(base)
     proc = base / "proc"
     put(proc / "devices", "".join(f"{slot << 3:04x} 12345678 0 0 0 0 0 0 0\n"
                                   for slot in range(4)))
