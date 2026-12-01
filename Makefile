@@ -4,38 +4,54 @@ lib_src = common.cpp modalias.cpp pciusb.cpp pci.cpp usb.cpp pciclass.cpp usbcla
 lib_objs = $(subst .cpp,.o,$(lib_src))
 lib_major = libldetect.so.$(LIB_MAJOR)
 libraries = libldetect.so $(lib_major) $(lib_major).$(LIB_MINOR) libldetect.a
-WARNFLAGS += -Wall -Wextra -pedantic
-ifeq ($(CXX), clang++)
-WARNFLAGS = -Wno-attributes
-WHOLE_FLAGS =
-# broken
-#FLTO = -flto
-OPTFLAGS += -Oz
-else
-WHOLE_FLAGS = -fwhole-program
-FLTO = -flto -fuse-linker-plugin
-OPTFLAGS += -Os
+ldetect_srcdir ?= .
+PKG_CONFIG ?= pkg-config
+PYTHON ?= python3
+CXXSTD ?= -std=gnu++26
+WHOLE_PROGRAM ?= 1
+ifeq ($(LIBC),uclibc)
+ifeq ($(origin CXX),default)
+CXX = uclibc-g++
 endif
-DEBUGFLAGS += -g
-STDFLAGS += -std=gnu++14
-CXXFLAGS += $(STDFLAGS) $(DEBUGFLAGS) $(WARNFLAGS) $(OPTFLAGS) $(FLTO) -fPIC -fvisibility=hidden
-LDFLAGS += -Wl,--no-undefined
-ifeq (uclibc, $(LIBC))
-CC=uclibc-gcc
-CXX=uclibc-g++ -std=gnu++14
 CXXFLAGS += -fno-exceptions -fno-rtti
-else
-CXX = g++ -std=gnu++14
-CXXFLAGS += -Weffc++ 
-endif
-CPPFLAGS += $(shell getconf LFS_CFLAGS) $(shell pkg-config --cflags libkmod libpci)
-LIBS += $(shell pkg-config --libs libkmod libpci)
-ifneq ($(ZLIB),0)
-CPPFLAGS += $(shell pkg-config --cflags zlib)
-LIBS += $(shell pkg-config --libs zlib)
 endif
 
-ldetect_srcdir ?= .
+WARNFLAGS += -Wall -Wextra -pedantic
+OPTFLAGS ?= -Oz -fno-plt
+ifeq (,$(findstring clang,$(CXX)))
+FLTO ?= -flto -fuse-linker-plugin
+ifneq ($(WHOLE_PROGRAM),0)
+WHOLE_FLAGS = -fwhole-program
+# GCC internalizes even default-visible C++ type metadata under -fwhole-program.
+# Keep the Itanium ABI symbols external clients need for RTTI and subclassing.
+bus_types = 3pci 3usb 3dmi 3hid
+abi_tables = $(foreach t,$(bus_types),-Wl,-u,_ZTVN7ldetect$(t)E)
+ifeq (,$(findstring -fno-rtti,$(CXXFLAGS)))
+abi_types = $(foreach t,$(bus_types),-Wl,-u,_ZTIN7ldetect$(t)E)
+endif
+endif
+endif
+DEBUGFLAGS ?= -g
+CXXFLAGS += $(DEBUGFLAGS) $(WARNFLAGS) $(OPTFLAGS) $(FLTO)
+override CXXFLAGS += $(CXXSTD) -fPIC -fvisibility=hidden
+LDFLAGS += -Wl,--no-undefined
+packages = libkmod libpci
+ifneq ($(ZLIB),0)
+packages += zlib
+else
+CPPFLAGS += -DLDETECT_NO_ZLIB
+endif
+CPPFLAGS += $(shell $(PKG_CONFIG) --cflags $(packages))
+LIBS += $(shell $(PKG_CONFIG) --libs $(packages))
+
+pci_inc = $(shell $(PKG_CONFIG) --variable=includedir libpci)
+multiarch = $(shell $(CXX) -print-multiarch 2>/dev/null)
+PCI_HEADERS ?= $(firstword $(foreach d,$(pci_inc) $(pci_inc)/$(multiarch) /usr/include/$(multiarch) /usr/include,$(wildcard $(d)/pci/header.h)))
+USB_IDS ?= $(firstword $(wildcard /usr/share/usb.ids /usr/share/hwdata/usb.ids /usr/share/misc/usb.ids /var/lib/usbutils/usb.ids))
+USB_IDS_PATH ?= $(USB_IDS)
+ifneq ($(USB_IDS_PATH),)
+CPPFLAGS += -DLDETECT_USB_IDS='"$(USB_IDS_PATH)"'
+endif
 
 ifndef MDK_STAGE_ONE
 NAME = ldetect
@@ -51,45 +67,46 @@ includedir = $(prefix)/include
 
 binaries = lspcidrake
 
-all:  .depend $(binaries) $(libraries)
+all: $(binaries) $(libraries)
 
-.depend: $(lib_src) lspcidrake.cpp
-	$(CXX) $(STDFLAGS) $(DEFS) $(INCLUDES) $(CXXFLAGS) -M $^ > .depend 
+%.o: %.cpp
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) -MMD -MP -c -o $@ $<
 
-ifeq (.depend,$(wildcard .depend))
--include .depend
-endif
+-include $(lib_objs:.o=.d)
 
-ifneq (0, $(WHOLE_PROGRAM))
-lspcidrake.static: lspcidrake.cpp $(lib_src)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) -Wl,-O1 -o $@ $^ $(LIBS)
+lspcidrake.static: lspcidrake.cpp libldetect.a $(headers_api)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) -Wl,-O1 -o $@ $< libldetect.a $(LIBS)
 
-lspcidrake: lspcidrake.cpp libldetect.so
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) -Wl,-z,relro -Wl,-O1 -o $@ $^
+lspcidrake: lspcidrake.cpp libldetect.so $(headers_api)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) -Wl,-z,relro -Wl,-O1 -o $@ $< ./libldetect.so
 
-$(lib_major).$(LIB_MINOR): $(lib_src) $(headers) $(headers_api)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) -shared -Wl,-z,relro -Wl,-O1,-soname,$(lib_major) -o $@ $(lib_src) $(LIBS)
-else
-lspcidrake.static: lspcidrake.cpp libldetect.a
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LIBS)
+# LTO objects carry the implementation into the final GCC link. Reuse the
+# same objects for the archive and shared object, applying whole-program
+# optimization only at the final link where the ABI roots are known.
+$(lib_major).$(LIB_MINOR): $(lib_objs) Makefile
+	$(CXX) $(CXXFLAGS) $(LDFLAGS) $(WHOLE_FLAGS) $(abi_tables) $(abi_types) -shared -Wl,-z,relro -Wl,-O1,-soname,$(lib_major) -o $@ $(lib_objs) $(LIBS)
 
-lspcidrake: lspcidrake.cpp libldetect.so
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -o $@ $^ $(LIBS)
-
-$(lib_major).$(LIB_MINOR): $(lib_objs)
-	$(CXX) $(LDFLAGS) -shared -Wl,-z,relro -Wl,-O1,-soname,$(lib_major) -o $@ $^ $(LIBS)
-endif
 $(lib_major): $(lib_major).$(LIB_MINOR)
 	ln -sf $< $@
 libldetect.so: $(lib_major)
 	ln -sf $< $@
 
 libldetect.a: $(lib_objs)
-	ar -cru $@ $^
-	ranlib $@
+	$(AR) rcs $@ $^
+
+.PHONY: all check check-cxx clean install
+tests/api-test: tests/api.cpp libldetect.so $(headers_api)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -I. -o $@ $< -L. -lldetect
+
+check-cxx: tests/api-test
+	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py
+
+check: tests/api-test lspcidrake
+	cd perl && CXX="$(CXX)" CXXSTD="$(CXXSTD)" perl Makefile.PL && $(MAKE)
+	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py --cli --perl
 
 clean:
-	rm -f *~ *.o pciclass.cpp usbclass.cpp $(binaries) $(libraries) .depend
+	rm -f *~ *.o *.d tests/api-test lspcidrake.static pciclass.cpp usbclass.cpp $(binaries) $(libraries)
 
 install: $(binaries) $(libraries)
 	install -d $(DESTDIR)$(bindir) $(DESTDIR)$(libdir)/pkgconfig $(DESTDIR)$(includedir)/ldetect
@@ -99,7 +116,7 @@ install: $(binaries) $(libraries)
 	sed	-e "s#@PREFIX@#$(prefix)#g" \
 	  	-e "s#@LIBDIR@#$(libdir)#g" \
 		-e "s#@INCLUDEDIR@#$(includedir)#g" \
-		-e "s#@VERSION@#$(VERSION)#g" \
+		-e "s#@REQUIRES@#$(packages)#g" -e "s#@VERSION@#$(VERSION)#g" \
 		ldetect.pc.in > $(DESTDIR)$(libdir)/pkgconfig/ldetect.pc
 
 dist: dist-git
@@ -136,11 +153,10 @@ run: lspcidrake
 	LD_LIBRARY_PATH=$(PWD)  ./lspcidrake
 endif
 
-$(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py /usr/include/pci/pci.h /usr/include/pci/header.h
-	rm -f $@
-	python $(ldetect_srcdir)/generate_pciclass.py $@ $^
+$(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(PCI_HEADERS) $(if $(PCI_HEADERS),$(dir $(PCI_HEADERS))pci.h)
+	@test -n "$(PCI_HEADERS)" || { echo "Set PCI_HEADERS to pci/header.h from libpci-dev" >&2; exit 1; }
+	$(PYTHON) $< $@ $(dir $(PCI_HEADERS))pci.h $(PCI_HEADERS)
 
-$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl /usr/share/usb.ids 
-	rm -f $@
-	perl $(ldetect_srcdir)/generate_usbclass.pl $^ > $@
-
+$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(USB_IDS)
+	@test -f "$(USB_IDS)" || { echo "Set USB_IDS to the usb.ids database" >&2; exit 1; }
+	perl $< "$(USB_IDS)" > $@.tmp && mv $@.tmp $@

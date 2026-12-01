@@ -8,17 +8,14 @@
 #include <memory>
 
 #pragma GCC visibility push(default)
-#define EXPORTED __attribute__((externally_visible)) __attribute__((visibility("default")))
+#if defined(__has_attribute) && __has_attribute(externally_visible)
+#define EXPORTED __attribute__((externally_visible, visibility("default")))
+#else
+#define EXPORTED __attribute__((visibility("default")))
+#endif
 #define NON_EXPORTED __attribute__((visibility("hidden")))
 
 namespace ldetect {
-
-#ifdef __UCLIBCXX_MAJOR__
-    typedef std::auto_ptr<std::istream> instream;
-#else
-    typedef std::unique_ptr<std::istream> instream;
-#endif
-    instream i_open(std::string &&name) NON_EXPORTED;
 
     class entry {
 	public:
@@ -42,18 +39,7 @@ namespace ldetect {
 	    virtual void probe(void) = 0;
     };
 
-/******************************************************************************/
-/* dmi & hid ******************************************************************/
-/******************************************************************************/
-
-/******************************************************************************/
-/* dmi ************************************************************************/
-/******************************************************************************/
-
-/******************************************************************************/
-/* hid ************************************************************************/
-/******************************************************************************/
-
 }
+#pragma GCC visibility pop
 
 #endif

@@ -1,191 +1,115 @@
-#include <sstream>
-#include <cstdio>
-#include <cstring>
-#include <cerrno>
-#include <vector>
-#include <libkmod.h>
-#include <dirent.h>
-
 #include "common.h"
-
 #include "usb.h"
-#include "libldetect.h"
+#include <algorithm>
+#include <cstdlib>
+#include <cstring>
+
+#ifndef LDETECT_USB_IDS
+#define LDETECT_USB_IDS "/usr/share/usb.ids"
+#endif
 
 namespace ldetect {
 
-// FIXME
 std::ostream& operator<<(std::ostream& os, const usbEntry& e) {
     os << static_cast<const pciusbEntry&>(e);
-    struct usb_class_text s = usb_class2text(e.class_id);
+    const auto s = usb_class2text(e.class_id);
     if (!s.class_text.empty()) {
-	os << " [" << s.class_text;
-	if (!s.sub_text.empty()) os << "|" << s.sub_text;
-	if (!s.prot_text.empty()) os << "|" << s.prot_text;
-	os << "]";
+        os << " [" << s.class_text;
+        if (!s.sub_text.empty()) os << "|" << s.sub_text;
+        if (!s.prot_text.empty()) os << "|" << s.prot_text;
+        os << "]";
     }
     return os;
 }
 
-usb::usb() : _names("/usr/share/usb.ids") {
-}
+usb::usb() = default;
+usb::~usb() = default;
 
-usb::~usb() {
-}
-
-static const std::string usbDevs("/sys/bus/usb/devices/");
-
-void usb::probe(void) {
-    DIR *dp;
-    struct dirent *dirp;
-    if((dp = opendir(usbDevs.c_str())) == nullptr)
-	return;
-
-    std::ifstream f;
-    std::string usbPath;
-    while ((dirp = readdir(dp)) != nullptr) {
-	if (!strcmp(dirp->d_name, ".") || !strcmp(dirp->d_name, ".."))
-	    continue;
-	usbPath.assign(usbDevs).append(dirp->d_name).append("/");
-	f.open((usbPath + "idVendor").c_str());
-	if (f.is_open()) {
-	    _entries.push_back(usbEntry());
-	    usbEntry &e = _entries.back();
-	    f >> std::hex >> e.vendor;
-
-	    f.close();
-	    f.open((usbPath + "idProduct").c_str());
-	    if (f.is_open()) {
-	    f >> std::hex >> e.device;
-		f.close();
-	    }
-
-	    f.open((usbPath + "busnum").c_str());
-	    if (f.is_open()) {
-		// FIXME
-		uint16_t bus;
-		f >> std::hex >> bus;
-		e.bus = bus;
-		f.close();
-	    }
-
-	    f.open((usbPath + "devnum").c_str());
-	    if (f.is_open()) {
-		// FIXME
-		uint16_t pciusb_device;
-		f >> std::hex >> pciusb_device;
-		e.pciusb_device = pciusb_device;
-		f.close();
-	    }
-
-	    e.text = _names.getVendor(e.vendor);
-	    if (e.text.empty()) {
-		f.open((usbPath + "manufacturer").c_str());
-		if (f.is_open()) {
-		    getline(f, e.text);
-		    f.close();
-		}
-	    }
-
-	    e.text += "|";
-#ifdef __UCLIBCXX_MAJOR__
-	    const char *productName = _names.getProduct(e.vendor, e.device);
-	    if (productName == nullptr) {
-#else
-	    const std::string &productName = _names.getProduct(e.vendor, e.device);
-	    if (productName.empty()) {
-#endif
-		std::string product;
-		getline(f, product);
-		e.text += product;
-	    } else
-		e.text += productName;
-
-	    f.open((usbPath + "devpath").c_str());
-	    if (f.is_open()) {
-		getline(f, e.devpath);
-		f.close();
-	    }
-
-	    f.open((usbPath + "bConfigurationValue").c_str());
-	    if (f.is_open()) {
-		f >> e.usb_port;
-		f.close();
-	    }
-
-	    f.open((usbPath + "bNumInterfaces").c_str());
-	    if (f.is_open()) {
-		f >> e.interfaces;
-		f.close();
-	    }
-	}
+void usb::probe() {
+    _entries.clear();
+    const auto root = sysPath("/bus/usb/devices/");
+    directory dir(opendir(root.c_str()));
+    if (!dir) return;
+    std::vector<std::string> paths;
+    while (const auto *item = readdir(dir.get())) {
+        std::string_view name(item->d_name);
+        if (name.starts_with('.') || name.contains(':')) continue;
+        auto path = root + item->d_name + "/";
+        uint16_t vendor;
+        if (!parseNumber(readLine(path + "idVendor"), vendor, 16)) continue;
+        auto &e = _entries.emplace_back();
+        e.vendor = vendor;
+        parseNumber(readLine(path + "idProduct"), e.device, 16);
+        parseNumber(readLine(path + "busnum"), e.bus, 10);
+        parseNumber(readLine(path + "devnum"), e.pciusb_device, 10);
+        parseNumber(readLine(path + "bConfigurationValue"), e.usb_port, 10);
+        parseNumber(readLine(path + "bNumInterfaces"), e.interfaces, 10);
+        e.devpath = readLine(path + "devpath");
+        paths.push_back(std::move(path));
     }
-    free(dp);
 
+    const char *ids = secure_getenv("LDETECT_USB_IDS");
+    _names.select(_entries, ids && *ids ? ids : LDETECT_USB_IDS);
+    for (std::size_t i = 0; i < _entries.size(); ++i) {
+        auto &e = _entries[i];
+        const auto &vendor = _names.getVendor(e.vendor);
+        const auto &product = _names.getProduct(e.vendor, e.device);
+        e.text = vendor.empty() ? readLine(paths[i] + "manufacturer") : vendor;
+        e.text += '|';
+        e.text += product.empty() ? readLine(paths[i] + "product") : product;
+    }
     findModules("usbtable", false);
-
 }
 
-void usb::findModules(std::string &&fpciusbtable, bool descr_lookup) {
-    ldetect::findModules(fpciusbtable, descr_lookup, _entries);
-    ::kmod_ctx *ctx = modalias_init();
-
-    for (std::vector<usbEntry>::iterator it = _entries.begin();
-	    it != _entries.end(); ++it) {
-	usbEntry &e = *it;
-
-	// No special case found in pcitable ? Then lookup modalias for USB devices
-	if (!e.module.empty() && (e.module != "unknown" && e.card.empty()))
-	    continue;
-	{
-	    std::ostringstream devname(std::ostringstream::out);
-	    devname << static_cast<uint16_t>(e.bus) << "-" << e.devpath << ":" << e.usb_port << ".";
-
-	    std::ifstream f;
-	    std::string path(usbDevs + devname.str());
-	    for (auto i = 0; i < e.interfaces && e.module.empty(); i++) {
-		std::ostringstream numStr(std::ostringstream::out);
-		numStr << i;
-		std::string devPath(path + numStr.str());
-		f.open((devPath + "/modalias").c_str());
-		if (f.is_open()) {
-		    std::string modalias;
-		    getline(f, modalias);
-		    std::vector<std::string> kmodules = modalias_resolve_modules(ctx, modalias);
-
-		    if (!kmodules.empty())
-			e.module = kmodules.front();
-		    if (e.kmodules.size() > 1)
-			e.kmodules = kmodules;
-		}
-		f.close();
-		if (!e.class_id) {
-		    f.open((devPath + "/bInterfaceClass").c_str());
-		    if (f.is_open()) {
-			uint32_t cid, sub = 0, prot = 0;
-
-			f >> std::hex >> cid;
-			f.close();
-
-			f.open((devPath + "/bInterfaceSubClass").c_str());
-			if (f.is_open()) {
-			    f >> std::hex >> sub;
-			    f.close();
-			}
-
-			f.open((devPath + "/bInterfaceProtocol").c_str());
-			if (f.is_open()) {
-			    f >> std::hex >> prot;
-			    f.close();
-			}
-			e.class_id = (cid * 0x100 + sub) * 0x100 + prot;
-		    }
-		    f.close();
-		}
-	    }
-	}
+namespace {
+struct interfaceList {
+    dirent **names = nullptr;
+    int count;
+    explicit interfaceList(const char *root) :
+        count(scandir(root, &names, [](const dirent *e) {
+            return std::strchr(e->d_name, ':') != nullptr ? 1 : 0;
+        }, versionsort)) {}
+    interfaceList(const interfaceList &) = delete;
+    interfaceList &operator=(const interfaceList &) = delete;
+    ~interfaceList() {
+        for (int i = 0; i < count; ++i) std::free(names[i]);
+        std::free(names);
     }
-
-    kmod_unref(ctx);
+};
 }
 
+void usb::findModules(std::string &&table, bool descriptions) {
+    if (_entries.empty()) return;
+    ldetect::findModules(table, descriptions, _entries);
+    const auto root = sysPath("/bus/usb/devices/");
+    // Kernel interface numbers can be sparse. Scan actual interface names in numeric order.
+    interfaceList interfaces(root.c_str());
+    if (interfaces.count <= 0) return;
+    auto end = interfaces.names + interfaces.count;
+    moduleResolver resolver;
+    for (auto &e : _entries) {
+        auto prefix = std::to_string(e.bus) + "-" + e.devpath + ":" + std::to_string(e.usb_port) + ".";
+        const bool lookup = e.module.empty() || e.module == "unknown" || !e.card.empty();
+        auto it = std::lower_bound(interfaces.names, end, prefix, [](const dirent *entry, const auto &key) {
+            return strverscmp(entry->d_name, key.c_str()) < 0;
+        });
+        for (; it != end && std::string_view((*it)->d_name).starts_with(prefix); ++it) {
+            auto path = root + (*it)->d_name + "/";
+            if (lookup) {
+                for (auto &name : resolver.lookup(readLine(path + "modalias"))) {
+                    if (std::find(e.kmodules.begin(), e.kmodules.end(), name) == e.kmodules.end())
+                        e.kmodules.emplace_back(std::move(name));
+                }
+            }
+            if (e.class_id) continue;
+            unsigned cls = 0, sub = 0, proto = 0;
+            if (parseNumber(readLine(path + "bInterfaceClass"), cls, 16)) {
+                parseNumber(readLine(path + "bInterfaceSubClass"), sub, 16);
+                parseNumber(readLine(path + "bInterfaceProtocol"), proto, 16);
+                e.class_id = (cls << 16) | (sub << 8) | proto;
+            }
+        }
+        if (lookup && !e.kmodules.empty()) e.module = e.kmodules.front();
+    }
+}
 }

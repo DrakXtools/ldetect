@@ -5,33 +5,27 @@ extern "C" {
 #include <sys/stat.h>
 #include <dirent.h>
 #include <pci/header.h>
-#include <libkmod.h>
+#include <cstdio>
+#include <string_view>
 #include <unistd.h>
 
 #include "common.h"
 #include "pci.h"
 
 /* /proc files're 256 bytes but we only need first 64 bytes*/
-#define CONFIG_SPACE_SIZE 64
+constexpr unsigned configSpaceSize = 64;
 
 namespace ldetect {
 
 std::string pciEntry::verbose() const {
-    std::ostringstream oss(std::ostringstream::out);
-    oss << " (vendor:" << hexFmt(vendor, 4, false) << " device:" << hexFmt(device, 4, false);
+    std::string result = " (vendor:" + hexFmt(vendor, 4, false) + " device:" + hexFmt(device, 4, false);
     if (subvendor != 0xffff || subdevice != 0xffff)
-	oss << " subv:" << hexFmt(subvendor, 4, false) << " subd:" << hexFmt(subdevice, 4, false);
-    oss << ")";
-
-    return oss.str();
+        result += " subv:" + hexFmt(subvendor, 4, false) + " subd:" + hexFmt(subdevice, 4, false);
+    return result + ")";
 }
 
 std::string pciEntry::rev() const {
-    std::ostringstream oss(std::ostringstream::out);
-    if (pci_revision)
-	oss << " (rev: " << hexFmt(pci_revision, 2, false) << ")";
-
-    return oss.str();
+    return pci_revision ? " (rev: " + hexFmt(pci_revision, 2, false) + ")" : "";
 }
 
 std::ostream& operator<<(std::ostream& os, const pciEntry& e) {
@@ -45,62 +39,65 @@ std::ostream& operator<<(std::ostream& os, const pciEntry& e) {
     return os;
 }
 
-pci::pci(std::string proc_pci_path) : _pacc(pci_alloc()) {
-    pci_init(_pacc);
-    _pacc->numeric_ids = 0;
-    pci_set_param(_pacc, const_cast<char*>("proc.path"), const_cast<char*>(proc_pci_path.c_str()));
-}
+struct pci::state {
+    struct release {
+        void operator()(pci_access *p) const { pci_cleanup(p); }
+    };
+    std::string path;
+    std::unique_ptr<pci_access, release> access;
+    std::string description;
 
-pci::pci(const pci &p) : _pacc(nullptr) {
-    *this = p;
-    pci_init(_pacc);
-    _pacc->numeric_ids = 0;
-    pci_set_param(_pacc, const_cast<char*>("proc.path"), pci_get_param(p._pacc, const_cast<char*>("proc.path")));
-}
+    explicit state(const std::string &path) : path(path) { reset(); }
+    void reset() {
+        access.reset(pci_alloc());
+        pci_set_param(access.get(), const_cast<char *>("proc.path"), path.data());
+        if (path != "/proc/bus/pci") access->method = PCI_ACCESS_PROC_BUS_PCI;
+        pci_init(access.get());
+        access->numeric_ids = 0;
+    }
+};
 
-pci& pci::operator=(const pci &p) {
-    *this = p;
-    pci_init(_pacc);
-    _pacc->numeric_ids = 0;
-    pci_set_param(_pacc, const_cast<char*>("proc.path"), pci_get_param(p._pacc, const_cast<char*>("proc.path")));
+pci::pci(std::string path) : _state(std::make_unique<state>(path)) {}
+
+pci::pci(const pci &other) : interface<pciEntry>(other),
+    _state(std::make_unique<state>(other._state->path)) {}
+
+pci& pci::operator=(const pci &other) {
+    if (this != &other) {
+        pci copy(other);
+        _entries.swap(copy._entries);
+        _state.swap(copy._state);
+    }
     return *this;
 }
 
-pci::~pci() {
-    pci_cleanup(_pacc);
+pci::~pci() = default;
+
+static void describe(pci_access *access, uint16_t vendor, uint16_t device, int flags, std::string &out) {
+    char vendorBuf[128], deviceBuf[128];
+    const char *vendorName = pci_lookup_name(access, vendorBuf, sizeof(vendorBuf), PCI_LOOKUP_VENDOR | flags, vendor);
+    const char *deviceName = pci_lookup_name(access, deviceBuf, sizeof(deviceBuf), PCI_LOOKUP_DEVICE, vendor, device);
+    out.assign(vendorName ? vendorName : "").append("|").append(deviceName ? deviceName : "");
 }
 
-const std::string& pci::getDescription(uint16_t vendor_id, uint16_t device_id) {
-        char vendorbuf[128], devbuf[128];
-
-	pci_lookup_name(_pacc, vendorbuf, sizeof(vendorbuf), PCI_LOOKUP_VENDOR | PCI_LOOKUP_NO_NUMBERS, vendor_id, device_id);
-	pci_lookup_name(_pacc, devbuf,    sizeof(devbuf),    PCI_LOOKUP_DEVICE, vendor_id, device_id);
-
-	return std::string(vendorbuf).append("|").append(devbuf);
+const std::string& pci::getDescription(uint16_t vendor, uint16_t device) {
+    describe(_state->access.get(), vendor, device, PCI_LOOKUP_NO_NUMBERS, _state->description);
+    return _state->description;
 }
 
-void pci::probe(void) {
-    pci_scan_bus(_pacc);
+void pci::probe() {
+    _entries.clear();
+    if (_state->access->devices) _state->reset();
+    auto *access = _state->access.get();
+    pci_scan_bus(access);
 
-    uint8_t buf[CONFIG_SPACE_SIZE] = {0};
-    char classbuf[128] = {0}, vendorbuf[128] {0}, devbuf[128] = {0};
-
-    for (struct pci_dev *dev = _pacc->devices; dev && _entries.size() < MAX_DEVICES; dev = dev->next) {
-	_entries.push_back(pciEntry());
-	pciEntry &e = _entries.back();
-	memset(buf, 0, sizeof(buf));
-	memset(classbuf, 0, sizeof(classbuf));
-	memset(vendorbuf, 0, sizeof(vendorbuf));
-	memset(devbuf, 0, sizeof(devbuf));
-
-	pci_setup_cache(dev, buf, CONFIG_SPACE_SIZE);
-	pci_read_block(dev, 0, buf, CONFIG_SPACE_SIZE);
-	pci_fill_info(dev, PCI_FILL_IDENT | PCI_FILL_CLASS | PCI_FILL_CAPS);
-
-	pci_lookup_name(_pacc, vendorbuf, sizeof(vendorbuf), PCI_LOOKUP_VENDOR, dev->vendor_id, dev->device_id);
-	pci_lookup_name(_pacc, devbuf,    sizeof(devbuf),    PCI_LOOKUP_DEVICE, dev->vendor_id, dev->device_id);
-	e.text.append(vendorbuf).append("|").append(devbuf);
-	e.class_type += classbuf;
+    for (auto *dev = access->devices; dev; dev = dev->next) {
+        auto &e = _entries.emplace_back();
+        uint8_t buf[configSpaceSize];
+        if (pci_read_block(dev, 0, buf, sizeof(buf)))
+            pci_setup_cache(dev, buf, sizeof(buf));
+        pci_fill_info(dev, PCI_FILL_IDENT | PCI_FILL_CLASS | PCI_FILL_CAPS);
+        describe(access, dev->vendor_id, dev->device_id, 0, e.text);
 	e.vendor =     dev->vendor_id;
 	e.device =     dev->device_id;
 	e.pci_domain = dev->domain;
@@ -119,8 +116,8 @@ void pci::probe(void) {
 	    e.subdevice = 0xffff;
 	}
 
-	if (pci_find_cap(dev,PCI_CAP_ID_EXP, PCI_CAP_NORMAL))
-	    e.is_pciexpress = true;
+	e.is_pciexpress = pci_find_cap(dev, PCI_CAP_ID_EXP, PCI_CAP_NORMAL) != nullptr;
+        pci_setup_cache(dev, nullptr, 0);
 
 	/* special case for realtek 8139 that has two drivers */
 	if (e.vendor == 0x10ec && e.device == 0x8139) {
@@ -131,89 +128,43 @@ void pci::probe(void) {
 	}
     }
 
-    // fake two PCI controllers for xen
-    struct stat sb;
-    if (!stat("/sys/bus/xen", &sb)) {
-	// FIXME: use C++ streams..
-	FILE *f;
-	if ((f = fopen("/sys/hypervisor/uuid", "r"))) {
-	    char buf[38];
-	    fgets(buf, sizeof(buf) - 1, f);
-	    fclose(f);
-	    if (strncmp(buf, "00000000-0000-0000-0000-000000000000", sizeof(buf))) {
-		// We're now sure to be in a Xen guest:
-		{
-		    _entries.push_back(pciEntry());
-		    pciEntry &e = _entries.back();
-		    e.text.append("XenSource, Inc.|Block Frontend");
-		    e.class_id = 0x0106; // STORAGE_SATA
-
-		    e.vendor =  0x1a71; // XenSource
-		    e.device =  0xfffa; // fake
-		    e.subvendor = 0;
-		    e.subdevice = 0;
-		    e.class_id = 0x0106;
-		    e.module = "xen_blkfront";
-		}
-		{
-		    _entries.push_back(pciEntry());
-		    pciEntry &e = _entries.back();
-		    e.text.append("XenSource, Inc.|Network Frontend");
-		    e.class_id = 0x0200; // NETWORK_ETHERNET
-
-		    e.vendor =  0x1a71; // XenSource
-		    e.device =  0xfffb; // fake
-		    e.subvendor = 0;
-		    e.subdevice = 0;
-		    e.class_id = 0x0200;
-		    e.module = "xen_netfront";
-		}
-	    }
-	}
+    if (::access(sysPath("/bus/xen").c_str(), F_OK) == 0) {
+        auto uuid = readLine(sysPath("/hypervisor/uuid"));
+        if (!uuid.empty() && uuid != "00000000-0000-0000-0000-000000000000") {
+            auto xen = [&](uint16_t device, uint16_t cls, const char *name, const char *module) {
+                auto &e = _entries.emplace_back();
+                e.vendor = 0x1a71;
+                e.device = device;
+                e.subvendor = e.subdevice = 0;
+                e.class_id = cls;
+                e.text = std::string("XenSource, Inc.|") + name;
+                e.module = module;
+            };
+            xen(0xfffa, 0x0106, "Block Frontend", "xen_blkfront");
+            xen(0xfffb, 0x0200, "Network Frontend", "xen_netfront");
+        }
     }
     findModules("pcitable", false);
 }
 
 void pci::findModules(std::string &&fpciusbtable, bool descr_lookup) {
     ldetect::findModules(fpciusbtable, descr_lookup, _entries);
-    ::kmod_ctx *ctx = modalias_init();
-
-    for (std::vector<pciEntry>::iterator it = _entries.begin();
-	    it != _entries.end(); ++it) {
-	pciEntry &e = *it;
-
-	// No special case found in pcitable ? Then lookup modalias for PCI devices
-	if (!e.module.empty() && (e.module != "unknown" && e.card.empty()))
-	    continue;
-	{
-	    std::ostringstream devname(std::ostringstream::out);
-	    devname << hexFmt(e.pci_domain, 4, false) << ":" <<  hexFmt(e.bus, 2, false) <<
-		":" << hexFmt(e.pciusb_device, 2, false) << "." << hexFmt(e.pci_function, 0, false);
-
-	    std::string sysDir = std::string("/sys/bus/pci/devices/").append(devname.str());
-	    char buf[1024];
-	    auto n = readlink(std::string(sysDir + "/driver").c_str(), buf, sizeof(buf));
-	    if(n > 0) {
-		buf[n] = 0;
-
-		char* drv;
-		if ((drv = strrchr(buf, '/')))
-		    e.module = drv + 1;
-		else
-		    e.module = buf;
-	    }
-	    std::ifstream f(sysDir.append("/modalias").c_str());
-	    if (f.is_open()) {
-		std::string modalias;
-		getline(f, modalias);
-		e.kmodules = modalias_resolve_modules(ctx, modalias);
-	    }
-
-	}
+    moduleResolver resolver;
+    const auto devices = sysPath("/bus/pci/devices/");
+    for (auto &e : _entries) {
+        if (!e.module.empty() && e.module != "unknown" && e.card.empty()) continue;
+        char address[32];
+        std::snprintf(address, sizeof(address), "%04x:%02x:%02x.%x",
+                      unsigned(e.pci_domain), unsigned(e.bus), unsigned(e.pciusb_device), unsigned(e.pci_function));
+        auto path = devices + address;
+        char target[4096];
+        const auto length = readlink((path + "/driver").c_str(), target, sizeof(target));
+        if (length > 0 && static_cast<size_t>(length) < sizeof(target)) {
+            std::string_view driver(target, length);
+            e.module = driver.substr(driver.find_last_of('/') + 1);
+        }
+        e.kmodules = resolver.lookup(readLine(path + "/modalias"));
     }
-
-    kmod_unref(ctx);
-
 }
 
 }

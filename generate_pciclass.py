@@ -1,66 +1,56 @@
-#!/usr/bin/python
+#!/usr/bin/env python3
+"""Generate a sorted PCI class index without per-class dynamic relocations."""
 
-import sys,re
+import re
+import sys
+from pathlib import Path
 
-pciclasses = []
-for f in sys.argv[2:]:
-    fd = open(f)
-    regexp = re.compile('^#define\s+PCI_CLASS_(\w+)\s+(0x\w{4})')
-    for line in fd.readlines():
-        m = regexp.match(line)
-        if m:
-            pciclasses.append((m.groups()[1],m.groups()[0]))
-    fd.close()
+classes = {}
+pattern = re.compile(r"^#define\s+PCI_CLASS_(\w+)\s+(0x[\da-fA-F]{4})\b")
+for header in sys.argv[2:]:
+    for line in Path(header).read_text().splitlines():
+        match = pattern.match(line)
+        if match:
+            name, value = match.groups()
+            classes.setdefault(int(value, 16), name)
 
-outstr = """
-/* This auto-generated from <pci.h>, don't modify! */
+if not classes or 0 not in classes:
+    sys.exit("PCI_CLASS_NOT_DEFINED missing from pci headers")
 
-#include <map>
+with Path(sys.argv[1]).open("w") as out:
+    out.write('''// Generated from pciutils headers.
 #include "pci.h"
+#include <algorithm>
+#include <array>
+#include <iterator>
 
 namespace ldetect {
-
-static const std::string undefined("%s");
-
-// uClibc++ doesn't support initializer lists yet :(
-#ifndef __UCLIBCXX_MAJOR__
-static const std::map<uint16_t,const std::string> pciClasses {
-    { %s, undefined },
-""" % (pciclasses[0][1], pciclasses[0][0])
-
-for pciclass in pciclasses[1:]:
-    outstr += '    { %s, "%s" },\n' % pciclass
-outstr += """};
-
-const std::string& pci_class2text(uint16_t classId) {
-    std::map<uint16_t, const std::string>::const_iterator it = pciClasses.find(classId);
-    return it == pciClasses.end() ? undefined : it->second;
+namespace {
+struct pciClass { uint16_t id, offset; };
+constexpr char names[] =
+''')
+    offset = 0
+    rows = []
+    for ident, name in sorted(classes.items()):
+        out.write(f'    "{name}\\0"\n')
+        rows.append(f"    {{0x{ident:04x}, {offset}}},\n")
+        offset += len(name) + 1
+    if offset > 65536:
+        sys.exit("PCI class names exceed 16-bit offsets")
+    out.write(";\nconstexpr pciClass classes[] = {\n" + "".join(rows))
+    out.write('''};
 }
 
-#else
-static const std::pair<uint16_t, const std::string> pciClasses[] {
-    { %s, undefined },
-""" % pciclasses[0][0]
-for pciclass in pciclasses[1:]:
-    outstr += '    { %s, "%s" },\n' % pciclass
-outstr += """};
-
-static const uint16_t nb_classes = sizeof(pciClasses) / sizeof(*pciClasses);
-
-const std::string& pci_class2text(uint16_t class_id) {
-    for (uint16_t i = 0; i < nb_classes; i++)
-        if (pciClasses[i].first == class_id) return pciClasses[i].second;
-
-    return undefined;
+const std::string& pci_class2text(uint16_t id) {
+    static const auto labels = [] {
+        std::array<std::string, std::size(classes)> result;
+        for (size_t i = 0; i < result.size(); ++i)
+            result[i] = names + classes[i].offset;
+        return result;
+    }();
+    auto it = std::lower_bound(std::begin(classes), std::end(classes), id,
+        [](auto cls, auto key) { return cls.id < key; });
+    return labels[it != std::end(classes) && it->id == id ? it - classes : 0];
 }
-
-#endif
-
 }
-"""
-
-outfd = open(sys.argv[1], "w")
-outfd.write(outstr)
-outfd.close()
-
-# vim:ts=4:sw=4:et
+''')

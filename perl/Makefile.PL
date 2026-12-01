@@ -1,6 +1,6 @@
 use ExtUtils::MakeMaker;
 
-$CC = 'g++';
+$CC = $ENV{CXX} || 'g++';
 $libs = '-L.. -lldetect';
 
 WriteMakefile(
@@ -13,5 +13,5 @@ WriteMakefile(
     XSOPT		=> '-C++',
     INC			=> '-I..',
     LIBS		=> [$libs],
-    DEFINE		=> '-std=gnu++14',
+    DEFINE		=> ($ENV{CXXSTD} || '-std=gnu++26'),
 );
