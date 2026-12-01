@@ -54,6 +54,7 @@ void usbNames::load(const std::string &path, bool selectedOnly) {
     uint16_t vendor = 0;
     bool haveVendor = false;
     auto parseLine = [&](std::string_view line) {
+        if (line.ends_with('\r')) line.remove_suffix(1);
         if (line.empty() || line.front() == '#') return;
         const bool product = line.front() == '\t';
         if (product) {
@@ -70,7 +71,6 @@ void usbNames::load(const std::string &path, bool selectedOnly) {
         auto first = line.find_first_not_of(" \t", 4);
         if (first == line.npos) return;
         auto name = line.substr(first);
-        if (name.ends_with('\r')) name.remove_suffix(1);
         if (product) {
             const auto key = std::pair(vendor, id);
             if (!selectedOnly || _products.contains(key)) _products[key] = name;
