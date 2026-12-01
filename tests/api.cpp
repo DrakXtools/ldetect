@@ -32,6 +32,13 @@ int main(int argc, char **argv) {
     require(ldetect::pci_class2text(0x0200) == "NETWORK_ETHERNET", "known PCI class");
     require(ldetect::pci_class2text(0xdead) == "NOT_DEFINED", "unknown PCI class");
 
+    ldetect::usbNames names{std::string(std::getenv("LDETECT_USB_IDS"))};
+    require(names.getVendor(0x1234) == "Database Vendor", "split vendor ID and CRLF");
+    require(names.getProduct(0x1234, 0xabcd) == std::string(17000, 'X'), "multi-block USB name");
+    require(names.getProduct(0x1234, 0xffff) == "Another Product", "last duplicate at EOF");
+    require(names.getProduct(0x1234, 0x0123).empty(), "nested interface is not a product");
+    require(names.getProduct(0xabcd, 0x1234) == "Not ours", "different vendor section");
+
     // An external subclass needs the base vtable and the inherited virtual functions.
     struct usbClient : ldetect::usb {};
     usbClient usb;
