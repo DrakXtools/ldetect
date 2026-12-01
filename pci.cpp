@@ -85,6 +85,33 @@ const std::string& pci::getDescription(uint16_t vendor, uint16_t device) {
     return _state->description;
 }
 
+static void readSubsystem(pci_dev *dev, pciEntry &entry) {
+    const auto header = pci_read_byte(dev, PCI_HEADER_TYPE) & 0x7f;
+    int offset = PCI_SUBSYSTEM_VENDOR_ID;
+    if (header != PCI_HEADER_TYPE_NORMAL) {
+#ifdef PCI_FILL_SUBSYS
+        // Some backends can supply these IDs even with restricted config access.
+        if (pci_fill_info(dev, PCI_FILL_SUBSYS) & PCI_FILL_SUBSYS) {
+            entry.subvendor = dev->subsys_vendor_id;
+            entry.subdevice = dev->subsys_id;
+            return;
+        }
+#endif
+        if (header == PCI_HEADER_TYPE_CARDBUS) {
+            offset = PCI_CB_SUBSYSTEM_VENDOR_ID;
+        } else if (header == PCI_HEADER_TYPE_BRIDGE) {
+            auto *cap = pci_find_cap(dev, PCI_CAP_ID_SSVID, PCI_CAP_NORMAL);
+            if (!cap) return;
+            offset = cap->addr + PCI_SSVID_VENDOR;
+        } else {
+            return;
+        }
+    }
+    const auto ids = pci_read_long(dev, offset);
+    entry.subvendor = ids & 0xffff;
+    entry.subdevice = ids >> 16;
+}
+
 void pci::probe() {
     _entries.clear();
     if (_state->access->devices) _state->reset();
@@ -106,8 +133,7 @@ void pci::probe() {
 	e.pci_function = dev->func;
 
 	e.class_id = dev->device_class;
-	e.subvendor = pci_read_word(dev, PCI_SUBSYSTEM_VENDOR_ID);
-	e.subdevice = pci_read_word(dev, PCI_SUBSYSTEM_ID);
+        readSubsystem(dev, e);
 	e.pci_revision = pci_read_byte(dev, PCI_REVISION_ID);
 
 	if ((e.subvendor == 0 && e.subdevice == 0) ||
