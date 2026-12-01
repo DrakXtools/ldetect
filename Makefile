@@ -162,7 +162,8 @@ endif
 
 $(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(PCI_HEADERS) $(if $(PCI_HEADERS),$(dir $(PCI_HEADERS))pci.h)
 	@test -n "$(PCI_HEADERS)" || { echo "Set PCI_HEADERS to pci/header.h from libpci-dev" >&2; exit 1; }
-	$(PYTHON) $< $@ $(dir $(PCI_HEADERS))pci.h $(PCI_HEADERS)
+	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
+		$(PYTHON) "$<" "$$tmp" "$(dir $(PCI_HEADERS))pci.h" "$(PCI_HEADERS)" && mv -f "$$tmp" "$@"
 
 $(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(USB_IDS)
 	@test -f "$(USB_IDS)" || { echo "Set USB_IDS to the usb.ids database" >&2; exit 1; }
