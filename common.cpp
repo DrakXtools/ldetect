@@ -94,6 +94,10 @@ static std::string_view nextField(std::string_view &line) {
     return field;
 }
 
+static bool tableId(std::string_view field, uint16_t &id) {
+    return field.starts_with("0x") && parseNumber(field.substr(2), id, 16);
+}
+
 void applyModuleTable(const std::string &name, bool descriptions,
                       std::vector<pciusbEntry *> &entries) {
     auto key = [](const pciusbEntry *e) { return (uint32_t(e->vendor) << 16) | e->device; };
@@ -103,29 +107,37 @@ void applyModuleTable(const std::string &name, bool descriptions,
     while (std::getline(*file, text)) {
         if (!text.empty() && text.back() == '\r') text.pop_back();
         std::string_view line(text);
-        uint16_t ids[4]{};
-        unsigned count = 0;
+        uint16_t vendor, device;
+        if (!tableId(nextField(line), vendor)) continue;
+        auto first = std::lower_bound(entries.begin(), entries.end(), vendor,
+            [](auto *e, auto id) { return e->vendor < id; });
+        if (first == entries.end() || (*first)->vendor != vendor) continue;
+        if (!tableId(nextField(line), device)) continue;
+        const auto wanted = (uint32_t(vendor) << 16) | device;
+        auto it = std::lower_bound(first, entries.end(), wanted,
+            [&](auto *e, auto id) { return key(e) < id; });
+        if (it == entries.end() || key(*it) != wanted) continue;
+
+        uint16_t subvendor, subdevice;
         auto field = nextField(line);
-        while (count < 4 && field.starts_with("0x") && parseNumber(field.substr(2), ids[count], 16)) {
-            ++count;
+        const bool specific = tableId(field, subvendor);
+        if (specific) {
+            if (!tableId(nextField(line), subdevice)) continue;
             field = nextField(line);
         }
-        if ((count != 2 && count != 4) || field.empty()) continue;
-        auto description = nextField(line);
-        const auto wanted = (uint32_t(ids[0]) << 16) | ids[1];
-        auto it = std::lower_bound(entries.begin(), entries.end(), wanted,
-            [&](auto *e, auto id) { return key(e) < id; });
+        if (field.empty()) continue;
+        auto description = descriptions ? nextField(line) : std::string_view{};
         for (; it != entries.end() && key(*it) == wanted; ++it) {
             auto *e = *it;
             if (e->already_found) continue;
-            if (count == 4 && (e->subvendor != ids[2] || e->subdevice != ids[3])) continue;
+            if (specific && (e->subvendor != subvendor || e->subdevice != subdevice)) continue;
             if (field != "unknown") {
                 if (field.contains(':')) e->card = field;
                 else e->module = field;
             }
-            if (descriptions && !description.empty() && ids[0] && ids[1] && e->class_id != 0x90000d)
+            if (!description.empty() && vendor && device && e->class_id != 0x90000d)
                 e->text = description;
-            e->already_found = count == 4;
+            e->already_found = specific;
         }
     }
 }

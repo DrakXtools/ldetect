@@ -49,7 +49,7 @@ int main(int argc, char **argv) {
     require(names.getProduct(0xabcd, 0x1234) == "Not ours", "different vendor section");
 
     // An external subclass needs the base vtable and the inherited virtual functions.
-    struct usbClient : ldetect::usb {};
+    struct usbClient : ldetect::usb { using ldetect::usb::findModules; };
     usbClient usb;
     for (int scan = 0; scan < 3; ++scan) {
         usb.probe();
@@ -58,7 +58,10 @@ int main(int argc, char **argv) {
         require(device.bus == 10 && device.pciusb_device == 12, "decimal USB numbering");
         require(device.text == "Database Vendor|Sysfs Product", "USB database and sysfs fallback");
         require(device.class_id == 0x030102, "sparse USB interface");
+        require(device.module == "usb_driver", "USB module table ignores unrelated or incomplete rules");
     }
+    usb.findModules("usbtable", true);
+    require(usb[0].text == "Policy description with spaces", "requested USB policy description");
     require(ldetect::usb_class2text(0x030102).prot_text == "Mouse", "USB protocol lookup");
     require(ldetect::usb_class2text(0xff0102).class_text.empty(), "vendor-specific USB class");
     ldetect::dmi dmi;

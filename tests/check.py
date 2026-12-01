@@ -50,6 +50,11 @@ with tempfile.TemporaryDirectory() as tmp:
         '0x1234\t0x5678\t0xabcd\t0xef01\t"fixture_driver"\n'
         '0x1234\t0x5678\t0x4321\t0xdcba\t"bridge_driver"\n'
         '0x1234\t0x5678\t0xbeef\t0xcafe\t"cardbus_driver"')
+    put(tables / "usbtable",
+        '0xffff 0x5678 "unrelated_vendor"\n'
+        '0x1234 0xffff "unrelated_device"\n'
+        '  "0x1234" 0x5678 "usb_driver" "Policy description with spaces"\r\n'
+        '0x1234 0x5678 0xffff "incomplete_subsystem"')
     put(tables / "dmitable",
         "System/Manufacturer: Dell .*\n"
         "  System/Product Name: Inspiron.*\n  => Module: i8k\n  => Pkg: i8kutils\n"
@@ -88,7 +93,7 @@ with tempfile.TemporaryDirectory() as tmp:
                LDETECT_USB_IDS=str(base / "ids"))
     subprocess.run([api, proc], check=True, env=env, timeout=15)
     if os.environ.get("ZLIB") != "0":
-        for table in [tables / "pcitable", tables / "dmitable"]:
+        for table in [tables / "pcitable", tables / "dmitable", tables / "usbtable"]:
             table.with_suffix(".gz").write_bytes(gzip.compress(table.read_bytes()))
             table.unlink()
         compressed_ids = ids.with_suffix(".gz")
