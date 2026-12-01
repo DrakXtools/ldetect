@@ -100,6 +100,11 @@ with tempfile.TemporaryDirectory() as tmp:
     for field, value in {"bInterfaceClass": "03", "bInterfaceSubClass": "01",
                          "bInterfaceProtocol": "02"}.items():
         put(usb / "10-2:1.4" / field, value + "\n")
+    put(tables / "dkms-modules.alias", "alias ldetect_fixture_hid_* ldetect_fixture_driver\n")
+    for device in ("keyboard", "mouse"):
+        hid = sysfs / "bus/hid/devices" / device
+        put(hid / "modalias", f"ldetect_fixture_hid_{device}\n")
+        put(hid / "uevent", f"HID_NAME={device}\n")
     dell = sysfs / "class/dmi/id"
     put(dell / "sys_vendor", "Dell Inc.\n")
     put(dell / "product_name", "Latitude D620\n")

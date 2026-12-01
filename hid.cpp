@@ -16,7 +16,7 @@ void hid::probe() {
         if (item->d_name[0] == '.') continue;
         auto path = root + item->d_name + "/";
         auto modules = resolver.lookup(readLine(path + "modalias"));
-        if (modules.empty() || (!_entries.empty() && _entries.back().module == modules.front())) continue;
+        if (modules.empty()) continue;
         std::ifstream events(path + "uevent");
         std::string name = "HID Device", line;
         while (std::getline(events, line)) {
