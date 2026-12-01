@@ -71,11 +71,17 @@ instream fh_open(const std::string &name) {
 
 void printModule(std::ostream &out, const std::string &module, const std::vector<std::string> &modules) {
     std::string joined;
-    for (const auto &name : modules) {
-        if (!joined.empty()) joined += ',';
-        joined += name;
+    std::string_view label = module;
+    if (modules.size() == 1) {
+        if (!modules.front().empty()) label = modules.front();
+    } else if (modules.size() > 1) {
+        for (const auto &name : modules) {
+            if (!joined.empty()) joined += ',';
+            joined += name;
+        }
+        if (!joined.empty()) label = joined;
     }
-    out << std::setw(16) << std::left << (joined.empty() ? (module.empty() ? "unknown" : module) : joined) << ": ";
+    out << std::setw(16) << std::left << (label.empty() ? "unknown" : label) << ": ";
 }
 
 static std::string_view nextField(std::string_view &line) {
