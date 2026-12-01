@@ -167,4 +167,5 @@ $(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(PCI_HEA
 
 $(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(USB_IDS)
 	@test -f "$(USB_IDS)" || { echo "Set USB_IDS to the usb.ids database" >&2; exit 1; }
-	perl $< "$(USB_IDS)" > $@.tmp && mv $@.tmp $@
+	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
+		perl "$<" "$(USB_IDS)" > "$$tmp" && mv -f "$$tmp" "$@"
