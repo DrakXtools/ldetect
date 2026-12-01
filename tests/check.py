@@ -80,7 +80,7 @@ with tempfile.TemporaryDirectory() as tmp:
         "System/Manufacturer: TOSHIBA\n"
         "  BIOS/Vendor: TOSHIBA\n  => Module: toshiba\n"
         "board_vendor: Acme\n   Base Board/Product Name: Rev A\n"
-        "   => Type: laptop\n   => Module: board_driver")
+        "   => Type: laptop\n   => Module:  \r\n   => Module: board_driver")
     # Split the first vendor ID across an 8 KiB read and end the final
     # product at EOF. Include a product name longer than two read blocks.
     ids = base / "ids"
