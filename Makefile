@@ -39,9 +39,9 @@ packages = libkmod libpci
 ifneq ($(ZLIB),0)
 packages += zlib
 else
-CPPFLAGS += -DLDETECT_NO_ZLIB
+ldetect_cppflags += -DLDETECT_NO_ZLIB
 endif
-CPPFLAGS += $(shell $(PKG_CONFIG) --cflags $(packages))
+ldetect_cppflags += $(shell $(PKG_CONFIG) --cflags $(packages))
 LIBS += $(shell $(PKG_CONFIG) --libs $(packages))
 
 pci_inc = $(shell $(PKG_CONFIG) --variable=includedir libpci)
@@ -50,7 +50,14 @@ PCI_HEADERS ?= $(firstword $(foreach d,$(pci_inc) $(pci_inc)/$(multiarch) /usr/i
 USB_IDS ?= $(firstword $(wildcard /usr/share/usb.ids /usr/share/hwdata/usb.ids /usr/share/misc/usb.ids /var/lib/usbutils/usb.ids))
 USB_IDS_PATH ?= $(USB_IDS)
 ifneq ($(USB_IDS_PATH),)
-CPPFLAGS += -DLDETECT_USB_IDS='"$(USB_IDS_PATH)"'
+ldetect_cppflags += -DLDETECT_USB_IDS='"$(USB_IDS_PATH)"'
+endif
+
+# Preserve packager flags and allow including makefiles to append their own.
+ifeq ($(origin CPPFLAGS),command line)
+override CPPFLAGS += $(ldetect_cppflags)
+else
+CPPFLAGS += $(ldetect_cppflags)
 endif
 
 ifndef MDK_STAGE_ONE

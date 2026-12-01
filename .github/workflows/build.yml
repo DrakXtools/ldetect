@@ -10,6 +10,11 @@ jobs:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y g++-14 libpci-dev libkmod-dev zlib1g-dev usb.ids
       - run: make -j2 all check CXX=g++-14 WHOLE_PROGRAM=${{ matrix.whole-program }}
+      - name: Check plain-table build with packager CPPFLAGS
+        if: matrix.whole-program == 1
+        run: |
+          make clean
+          make -j2 check-cxx CXX=g++-14 ZLIB=0 CPPFLAGS=-D_FORTIFY_SOURCE=2
   sanitizers:
     runs-on: ubuntu-24.04
     steps:
