@@ -28,18 +28,20 @@ HV* common_pciusb_hash_init(const ldetect::pciusbEntry &e) {
 
 MODULE = LDetect		PACKAGE = LDetect
 
-const char*
+PROTOTYPES: DISABLE
+
+SV*
 get_pci_description(U16 vendor_id, U16 device_id)
   CODE:
   ldetect::pci p;
-  RETVAL = p.getDescription(vendor_id, device_id).c_str();
+  const auto &name = p.getDescription(vendor_id, device_id);
+  RETVAL = newSVpvn(name.data(), name.size());
   OUTPUT:
   RETVAL 
 
 const char*
 usb_class2text(U32 class_id)
   PPCODE:
-  ldetect::usb u;
 
   ldetect::usb_class_text uct = ldetect::usb_class2text(class_id);
   EXTEND(SP, 3);
@@ -51,13 +53,12 @@ usb_class2text(U32 class_id)
 void
 pci_probe()
   PPCODE:
-  char buf[2048];
   ldetect::pci entries;
 
   entries.probe();
 
   EXTEND(SP, entries.size());
-  for (auto i = 0; i < entries.size(); i++) {
+  for (std::size_t i = 0; i < entries.size(); i++) {
     const ldetect::pciEntry &e = entries[i];
     HV * rh = common_pciusb_hash_init(e);
     hv_store(rh, "pci_domain",    10, newSVnv(e.pci_domain),      0);
@@ -66,60 +67,57 @@ pci_probe()
     hv_store(rh, "is_pciexpress", 13, newSVnv(e.is_pciexpress),   0);
     hv_store(rh, "nice_media_type", 15, newSVpv(e.class_type.c_str(), 0),      0);
     hv_store(rh, "media_type",    10, newSVpv(ldetect::pci_class2text(e.class_id).c_str(), 0), 0); 
-    PUSHs(newRV((SV *)rh));
+    PUSHs(sv_2mortal(newRV((SV *)rh)));
   }
 
 void
 usb_probe()
   PPCODE:
-  char buf[2048];
   ldetect::usb entries;
 
   entries.probe();
 
   EXTEND(SP, entries.size());
-  for (auto i = 0; i < entries.size(); i++) {
+  for (std::size_t i = 0; i < entries.size(); i++) {
     const ldetect::usbEntry &e = entries[i];
     ldetect::usb_class_text s = ldetect::usb_class2text(e.class_id);
-    snprintf(buf, sizeof(buf), "%s|%s|%s", s.class_text.c_str(), s.sub_text.c_str(), s.prot_text.c_str());
+    std::string media = s.class_text + "|" + s.sub_text + "|" + s.prot_text;
     HV * rh = common_pciusb_hash_init(e);
     hv_store(rh, "usb_port",       8, newSVnv(e.usb_port),   0);
-    hv_store(rh, "media_type",    10, newSVpv(buf, 0),        0);
-    PUSHs(newRV((SV *)rh));
+    hv_store(rh, "media_type",    10, newSVpvn(media.data(), media.size()),        0);
+    PUSHs(sv_2mortal(newRV((SV *)rh)));
   }
 
 void
 dmi_probe()
   PPCODE:
-  char buf[2048];
   ldetect::dmi entries;
 
   entries.probe();
 
   EXTEND(SP, entries.size());
-  for (auto i = 0; i < entries.size(); i++) {
+  for (std::size_t i = 0; i < entries.size(); i++) {
     const ldetect::entry &e = entries[i];
     HV * rh = (HV *)sv_2mortal((SV *)newHV()); 
     hv_store(rh, "driver",         6, newSVpv(!e.module.empty() ? e.module.c_str() : (!e.kmodules.empty() ? e.kmodules.front().c_str() : "unknown"), 0), 0);
     hv_store(rh, "description", 11, newSVpv(e.text.c_str(), 0),  0); 
-    PUSHs(newRV((SV *)rh));
+    PUSHs(sv_2mortal(newRV((SV *)rh)));
   }
 
 
 void
 hid_probe()
   PPCODE:
-  char buf[2048];
   ldetect::hid entries;
 
   entries.probe();
 
   EXTEND(SP, entries.size());
-  for (auto i = 0; i < entries.size(); i++) {
+  for (std::size_t i = 0; i < entries.size(); i++) {
     const ldetect::entry &e = entries[i];
     HV * rh = (HV *)sv_2mortal((SV *)newHV()); 
     hv_store(rh, "driver",         6, newSVpv(!e.module.empty() ? e.module.c_str() : (!e.kmodules.empty() ? e.kmodules.front().c_str() : "unknown"), 0), 0);
     hv_store(rh, "description", 11, newSVpv(e.text.c_str(), 0),  0); 
-    PUSHs(newRV((SV *)rh));
+    PUSHs(sv_2mortal(newRV((SV *)rh)));
   }
   /* vim:set ts=8 sts=2 sw=2: */

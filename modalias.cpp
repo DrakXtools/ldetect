@@ -1,105 +1,49 @@
-#ifndef _GNU_SOURCE
-#define _GNU_SOURCE
-#endif
-#include <sys/types.h>
-#include <sys/stat.h>
-#include <sys/wait.h>
-#include <sys/utsname.h>
-#include <fcntl.h>
-#include <unistd.h>
-#include <cstdio>
-#include <cstdlib>
-#include <cstring>
-#include <libkmod.h>
-#include <dirent.h>
 #include "common.h"
+#include <libkmod.h>
+#include <sys/stat.h>
+#include <sys/utsname.h>
 
 namespace ldetect {
 
-
-static std::string aliasdefault;
-static std::string dirname("/lib/modules/");
-
-
-static void set_default_alias_file(void) {
-    std::string fallback_aliases(table_name_dir + "fallback-modules.alias");
-    struct stat st_alias, st_fallback;
-    struct utsname buf;
-
-    uname(&buf);
-    dirname += buf.release;
-
-    std::string aliasfilename(dirname+"/modules.alias");
-
-    /* fallback on ldetect-lst's modules.alias and prefer it if more recent */
-    if (stat(aliasfilename.c_str(), &st_alias) ||
-	    (!stat(fallback_aliases.c_str(), &st_fallback) && st_fallback.st_mtime > st_alias.st_mtime))
-	aliasdefault = fallback_aliases;
-    else
-	aliasdefault = aliasfilename;
+static kmod_ctx *openContext() {
+    struct utsname system{};
+    if (uname(&system) != 0) return nullptr;
+    std::string directory = std::string("/lib/modules/") + system.release;
+    std::string alias = directory + "/modules.alias";
+    auto fallback = tablePath("fallback-modules.alias");
+    struct stat current{}, alternative{};
+    if (stat(alias.c_str(), &current) || (!stat(fallback.c_str(), &alternative) && alternative.st_mtime > current.st_mtime))
+        alias = std::move(fallback);
+    auto dkms = tablePath("dkms-modules.alias");
+    const char *files[] = {"/run/modprobe.d", "/etc/modprobe.d", "/lib/modprobe.d",
+        "/lib/module-init-tools/ldetect-lst-modules.alias", alias.c_str(), dkms.c_str(), nullptr};
+    auto *ctx = kmod_new(directory.c_str(), files);
+    if (ctx) kmod_load_resources(ctx);
+    return ctx;
 }
 
-struct kmod_ctx* modalias_init(void) {
-	if (aliasdefault.empty())
-		set_default_alias_file();
-
-	std::string dkms_file(table_name_dir + "dkms-modules.alias");
-
-	/* We only use canned aliases as last resort. */
-	const char *alias_filelist[] = {
-		"/run/modprobe.d",
-		"/etc/modprobe.d",
-		"/lib/modprobe.d",
-		"/lib/module-init-tools/ldetect-lst-modules.alias",
-		aliasdefault.c_str(),
-		dkms_file.c_str(),
-		nullptr,
-	};
-
-	/* Init libkmod */
-	struct kmod_ctx *ctx = kmod_new(dirname.c_str(), alias_filelist);
-	if (!ctx) {
-		fputs("Error: kmod_new() failed!\n", stderr);
-		kmod_unref(ctx);
-		ctx = nullptr;
-	}
-	kmod_load_resources(ctx);
-	return ctx;
+moduleResolver::~moduleResolver() {
+    if (ctx) kmod_unref(ctx);
 }
 
-std::vector<std::string> modalias_resolve_modules(struct kmod_ctx *ctx, const std::string &modalias) {
-
-	struct kmod_list *l = nullptr, *list = nullptr, *filtered = nullptr;
-	std::vector<std::string> modules;
-	auto err = kmod_module_new_from_lookup(ctx, modalias.c_str(), &list);
-	if (err < 0)
-		goto exit;
-
-	// No module found...
-	if (list == nullptr)
-		goto exit;
-
-	// filter through blacklist
-	err =  kmod_module_apply_filter(ctx, KMOD_FILTER_BLACKLIST, list, &filtered);
-	kmod_module_unref_list(list);
-	if (err <0)
-		goto exit;
-	list = filtered;
-
-	kmod_list_foreach(l, list) {
-		struct kmod_module *mod = kmod_module_get_module(l);
-		const char *str = kmod_module_get_name(mod);
-		if (modules.empty() || modules.back() != str)
-		    modules.push_back(str);
-		kmod_module_unref(mod);
-		if (err < 0)
-			break;
-	}
-
-	kmod_module_unref_list(list);
-
-exit:
-	return modules;
+std::vector<std::string> moduleResolver::lookup(const std::string &alias) {
+    std::vector<std::string> modules;
+    if (alias.empty()) return modules;
+    if (!ctx) ctx = openContext();
+    if (!ctx) return modules;
+    kmod_list *list = nullptr, *filtered = nullptr;
+    if (kmod_module_new_from_lookup(ctx, alias.c_str(), &list) < 0 || !list) return modules;
+    int status = kmod_module_apply_filter(ctx, KMOD_FILTER_BLACKLIST, list, &filtered);
+    kmod_module_unref_list(list);
+    if (status < 0) return modules;
+    std::unique_ptr<kmod_list, decltype(&kmod_module_unref_list)> owner(filtered, kmod_module_unref_list);
+    kmod_list *item;
+    kmod_list_foreach(item, filtered) {
+        std::unique_ptr<kmod_module, decltype(&kmod_module_unref)> mod(kmod_module_get_module(item), kmod_module_unref);
+        const char *name = kmod_module_get_name(mod.get());
+        if (modules.empty() || modules.back() != name) modules.emplace_back(name);
+    }
+    return modules;
 }
 
 }

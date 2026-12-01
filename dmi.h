@@ -7,6 +7,8 @@
 #include "libldetect.h"
 #include "interface.h"
 
+#pragma GCC visibility push(default)
+
 namespace ldetect {
     class dmi : public bus, public interface<entry> {
 	public:

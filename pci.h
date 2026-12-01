@@ -12,7 +12,7 @@
 
 #pragma GCC visibility push(default)
 
-struct pci_access;
+
 
 namespace ldetect {
     const std::string& pci_class2text(uint16_t class_id) EXPORTED;
@@ -25,10 +25,6 @@ namespace ldetect {
 			pci_function(0xff), pci_revision(0), is_pciexpress(false) {}
 
 
-#if 0
-	    uint16_t vendor; /* PCI vendor id */
-	    uint16_t device; /* PCI device id */
-#endif
 
 	    uint16_t pci_domain; /* PCI domain id (16 bits wide in libpci) */
 	    uint8_t pci_function; /* PCI function id 3 bits wide */
@@ -45,19 +41,21 @@ namespace ldetect {
     class pci : public pciusb, public interface<pciEntry> {
 	public:
 	    pci(std::string proc_pci_path="/proc/bus/pci") EXPORTED;
-	    pci(const pci &p);
-	    pci& operator=(const pci &p);
+	    pci(const pci &p) EXPORTED;
+	    pci& operator=(const pci &p) EXPORTED;
 	    ~pci() EXPORTED;
 
+	    // The reference remains valid until the next lookup or assignment on this object.
 	    const std::string& getDescription(uint16_t vendor_id, uint16_t device_id) EXPORTED;
 	    void probe(void) EXPORTED;
 
 	protected:
-	    void findModules(std::string &&fpciusbtable, bool descr_lookup);
+	    void findModules(std::string &&fpciusbtable, bool descr_lookup) EXPORTED;
 
 	
 	private:
-	    struct pci_access *_pacc;
+	    struct state;
+	    std::unique_ptr<state> _state;
     };
 
 }

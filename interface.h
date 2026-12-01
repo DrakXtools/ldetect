@@ -15,7 +15,7 @@ namespace ldetect {
 	    interface() : _entries() {}
 	    virtual ~interface() {};
 
-	    const T& operator[] (uint16_t i) const noexcept {
+	    const T& operator[] (std::size_t i) const noexcept {
 		return _entries[i];
 	    }
 
@@ -27,7 +27,7 @@ namespace ldetect {
 		return _entries.empty();
 	    }
 
-	    uint16_t size() const noexcept { return _entries.size(); }
+	    std::size_t size() const noexcept { return _entries.size(); }
 
 	protected:
 	    std::vector<T> _entries;

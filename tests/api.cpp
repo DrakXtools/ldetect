@@ -1,0 +1,60 @@
+#include "dmi.h"
+#include "hid.h"
+#include "pci.h"
+#include "usb.h"
+#include <cstdlib>
+#include <iostream>
+#include <typeinfo>
+
+static void require(bool condition, const char *message) {
+    if (!condition) { std::cerr << message << '\n'; std::exit(1); }
+}
+
+int main(int argc, char **argv) {
+    require(argc == 2, "expected PCI fixture path");
+    ldetect::pci devices(argv[1]);
+    devices.probe();
+    require(devices.size() == 1, "PCI fixture");
+    const auto &entry = devices[0];
+    require(entry.vendor == 0x1234 && entry.device == 0x5678 && entry.pci_revision == 7, "PCI config");
+    require(entry.module == "fixture_driver", "subsystem-specific module overrides generic");
+    ldetect::pci copy(devices), assigned(argv[1]);
+    assigned = copy;
+    assigned = assigned;
+    copy.probe();
+    devices.probe();
+    require(copy.size() == 1 && devices.size() == 1 && assigned.size() == 1, "repeat probes and copies");
+    const auto &name = assigned.getDescription(0x1234, 0x5678);
+    require(name.find('|') != name.npos, "PCI description");
+    auto before = name;
+    copy.getDescription(0xffff, 0xffff);
+    require(name == before, "independent PCI description references");
+    require(ldetect::pci_class2text(0x0200) == "NETWORK_ETHERNET", "known PCI class");
+    require(ldetect::pci_class2text(0xdead) == "NOT_DEFINED", "unknown PCI class");
+
+    // An external subclass needs the base vtable and the inherited virtual functions.
+    struct usbClient : ldetect::usb {};
+    usbClient usb;
+    for (int scan = 0; scan < 3; ++scan) {
+        usb.probe();
+        require(usb.size() == 1, "USB refresh");
+        const auto &device = usb[0];
+        require(device.bus == 10 && device.pciusb_device == 12, "decimal USB numbering");
+        require(device.text == "Database Vendor|Sysfs Product", "USB database and sysfs fallback");
+        require(device.class_id == 0x030102, "sparse USB interface");
+    }
+    require(ldetect::usb_class2text(0x030102).prot_text == "Mouse", "USB protocol lookup");
+    require(ldetect::usb_class2text(0xff0102).class_text.empty(), "vendor-specific USB class");
+    ldetect::dmi dmi;
+    dmi.probe();
+    dmi.probe();
+    require(dmi.size() == 1 && dmi[0].module == "test_dmi", "DMI prefix and repeated scan");
+    ldetect::hid hid;
+    hid.probe();
+#ifdef __cpp_rtti
+    ldetect::bus *buses[] = {&devices, &usb, &hid, &dmi};
+    require(typeid(*buses[0]) == typeid(ldetect::pci) && dynamic_cast<ldetect::usb *>(buses[1]) == &usb
+         && typeid(*buses[2]) == typeid(ldetect::hid) && typeid(*buses[3]) == typeid(ldetect::dmi),
+         "exported bus RTTI");
+#endif
+}

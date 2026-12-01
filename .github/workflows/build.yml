@@ -1,0 +1,23 @@
+name: Build and test
+on: [push, pull_request]
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        whole-program: [0, 1]
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-14 libpci-dev libkmod-dev zlib1g-dev usb.ids
+      - run: make -j2 all check CXX=g++-14 WHOLE_PROGRAM=${{ matrix.whole-program }}
+  sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-14 libpci-dev libkmod-dev zlib1g-dev usb.ids
+      - run: >-
+          make -j2 check-cxx CXX=g++-14 WHOLE_PROGRAM=0 FLTO=
+          CXXFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer"
+          LDFLAGS="-fsanitize=address,undefined"
+        env:
+          UBSAN_OPTIONS: halt_on_error=1

@@ -20,63 +20,30 @@
 
 /*****************************************************************************/
 
-#ifndef _NAMES_H
-#define _NAMES_H
+#ifndef LDETECT_USBNAMES_H
+#define LDETECT_USBNAMES_H
 
-#include <sys/types.h>
-#include <cstdint>
-#ifndef __UCLIBCXX_MAJOR__
-#include <map>
-#endif
 #include "libldetect.h"
+#include <map>
 
-/* ---------------------------------------------------------------------- */
-
+#pragma GCC visibility push(default)
 namespace ldetect {
-#ifdef __UCLIBCXX_MAJOR__
-#define HASHSZ 16
+class usbEntry;
 
-	struct vendor {
-		struct vendor *next;
-		uint16_t vendorid;
-		char name[1];
-	};
-
-	struct product {
-		struct product *next;
-		uint16_t vendorid, productid;
-		char name[1];
-	};
-#endif
-
-	class usbNames {
-	    public:
-
-#ifdef __UCLIBCXX_MAJOR__
-		const char *getVendor(uint16_t vendorid);
-		const char *getProduct(uint16_t vendorid, uint16_t productid);
-#else
-		const std::string& getVendor(uint16_t vendorid);
-		const std::string& getProduct(uint16_t vendorid, uint16_t productid);
-#endif
-		usbNames(std::string &&n);
-		~usbNames();
-
-	    private:
-#ifdef __UCLIBCXX_MAJOR__
-		int newVendor(const char *name, uint16_t vendorid);
-		int newProduct(const char *name, uint16_t vendorid, uint16_t productid);
-		struct vendor *_vendors[HASHSZ] = { nullptr, };
-		struct product *_products[HASHSZ] = { nullptr, };
-#else
-		std::map<uint16_t, std::string> _vendors;
-		std::map<std::pair<uint16_t, uint16_t>, std::string> _products;
-#endif
-		void parse(instream &f);
-	};
-
-
+class usbNames {
+public:
+    explicit usbNames(std::string &&path) EXPORTED;
+    ~usbNames() EXPORTED;
+    const std::string &getVendor(uint16_t id) EXPORTED;
+    const std::string &getProduct(uint16_t vendor, uint16_t product) EXPORTED;
+private:
+    friend class usb;
+    usbNames() = default;
+    void select(const std::vector<usbEntry> &devices, const char *path);
+    void load(const std::string &path, bool selectedOnly);
+    std::map<uint16_t, std::string> _vendors;
+    std::map<std::pair<uint16_t, uint16_t>, std::string> _products;
+};
 }
-
-/* ---------------------------------------------------------------------- */
-#endif /* _NAMES_H */
+#pragma GCC visibility pop
+#endif

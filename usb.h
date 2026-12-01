@@ -18,7 +18,7 @@ namespace ldetect {
 
     struct usb_class_text {
 	usb_class_text(std::string class_text="", std::string sub_text="", std::string prot_text="") EXPORTED :
-	    class_text(class_text), sub_text(sub_text), prot_text(prot_text) {}
+	    class_text(std::move(class_text)), sub_text(std::move(sub_text)), prot_text(std::move(prot_text)) {}
 
 	std::string class_text;
 	std::string sub_text;
@@ -29,7 +29,7 @@ namespace ldetect {
 
     class usbEntry : public pciusbEntry {
 	public:
-	    usbEntry() EXPORTED : devpath(), usb_port(0xffff), interfaces(0xffff) {}
+	    usbEntry() EXPORTED : devpath(), usb_port(0xffff), interfaces(0) {}
 
 	    std::string devpath; /* USB port */
 
@@ -47,7 +47,7 @@ namespace ldetect {
 	    void probe(void) EXPORTED;
 
 	protected:
-	    void findModules(std::string &&fpciusbtable, bool descr_lookup);
+	    void findModules(std::string &&fpciusbtable, bool descr_lookup) EXPORTED;
 
 	private:
 	    usbNames _names;

@@ -1,93 +1,66 @@
-#include <iostream>
+#include <cstdio>
 #include <getopt.h>
 #include <unistd.h>
-#include "libldetect.h"
+#include "dmi.h"
 #include "hid.h"
 #include "pci.h"
 #include "usb.h"
-#include "dmi.h"
 #ifdef DRAKX_ONE_BINARY
 #include "lspcidrake.h"
 #endif
 
-namespace ldetect {
+namespace {
 
-static int verboze = 0;
+template<class Bus>
+void listBus() {
+    Bus bus;
+    bus.probe();
+    for (std::size_t i = 0; i < bus.size(); ++i)
+        std::cout << bus[i] << '\n';
+}
 
-static void usage(void)
-{
-	printf(
-	"usage: lspcidrake [options]\n"
-	"\t-p, --pci-file <file>\tPCI devices source [/proc/bus/pci by default]\n"
-//	"\t-u, --usb-file <file>\tUSB devices source [/proc/bus/usb/devices by default]\n"
-	"\t-v, --verbose\t\tVerbose mode [print ids and sub-ids], implies full probe\n");
 }
 
 #ifdef DRAKX_ONE_BINARY
-int lspcidrake_main(int argc, char *argv[]) {
+int ldetect::lspcidrake_main(int argc, char *argv[]) {
 #else
-}
-
-using namespace ldetect;
 int main(int argc, char *argv[]) {
 #endif
+    bool verbose = false;
+    const char *alternate = nullptr;
+    const option options[] = {{"verbose", no_argument, nullptr, 'v'},
+                              {"pci-file", required_argument, nullptr, 'p'}, {}};
+    optind = 0;
+    int opt;
+    while ((opt = getopt_long(argc, argv, "vp:", options, nullptr)) != -1) {
+        switch (opt) {
+        case 'v': verbose = true; break;
+        case 'p': alternate = optarg; break;
+        default:
+            std::cerr << "Usage: lspcidrake [-v|--verbose] [-p|--pci-file PROC_PCI_DIRECTORY]\n";
+            return 1;
+        }
+    }
 
-	int opt, fake = 0;
-	const char *proc_pci_path = "/proc/bus/pci";
-	struct option options[] = { { "verbose", 0, nullptr, 'v' },
-				    { "pci-file", 1, nullptr, 'p' },
-				    { nullptr, 0, nullptr, 0 } };
-
-	while ((opt = getopt_long(argc, argv, "vp:", options, nullptr)) != -1) {
-		switch (opt) {
-			case 'v':
-				verboze = 1;
-				break;
-			case 'p':
-				proc_pci_path = optarg;
-				fake = 1;
-				break;
-			default:
-				usage();
-				return 1;
-		}
-	}
-
-	if (!access(proc_pci_path, F_OK)) {
-	    ldetect::pci p = ldetect::pci(proc_pci_path);
-	    p.probe();
-	    if (!fake) {
-		for (auto i = 0; i < p.size(); i++) {
-		    const pciEntry &e = p[i];
-		    std::cout << e;
-		    if (verboze)
-			std::cout << e.verbose();
-		    std::cout << e.rev() << std::endl;
-		}
-	    }
-	}
-
-	ldetect::usb u;
-	u.probe();
-	if (!fake)
-	    for (auto i = 0; i < u.size(); i++)
-		std::cout << u[i] << std::endl;
-
-	ldetect::dmi d;
-	d.probe();
-	if (!fake)
-	    for (auto i = 0; i < d.size(); i++)
-		std::cout << d[i] << std::endl;
-
-	ldetect::hid h;
-	h.probe();
-	if (!fake)
-	    for (auto i = 0; i < h.size(); i++)
-		std::cout << h[i] << std::endl;
-
-	return 0;
+    const char *proc = alternate ? alternate : "/proc/bus/pci";
+    if (alternate && access((std::string(proc) + "/devices").c_str(), R_OK) != 0) {
+        std::perror(proc);
+        return 1;
+    }
+    if (alternate || access(proc, F_OK) == 0 || access("/sys/bus/pci/devices", F_OK) == 0) {
+        ldetect::pci pci(proc);
+        pci.probe();
+        for (std::size_t i = 0; i < pci.size(); ++i) {
+            const auto &device = pci[i];
+            std::cout << device;
+            if (verbose) std::cout << device.verbose();
+            std::cout << device.rev() << '\n';
+        }
+    }
+    if (!alternate) {
+        listBus<ldetect::usb>();
+        listBus<ldetect::dmi>();
+        listBus<ldetect::hid>();
+    }
+    return 0;
 }
-#ifdef DRAKX_ONE_BINARY
-}
-#endif
-

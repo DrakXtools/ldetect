@@ -12,7 +12,7 @@
 
 #include "libldetect.h"
 
-#pragma GCC visibility push(hidden) 
+#pragma GCC visibility push(default)
 
 namespace ldetect {
 
@@ -44,7 +44,7 @@ namespace ldetect {
 	    uint8_t pciusb_device; /* PCI device id 5 bits wide */
 
 
-	    friend std::ostream& operator<<(std::ostream& os, const pciusbEntry& e);
+	    friend std::ostream& operator<<(std::ostream& os, const pciusbEntry& e) EXPORTED;
 
 	//protected:
 	    bool already_found;
