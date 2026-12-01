@@ -116,15 +116,15 @@ clean:
 	rm -f *~ *.o *.d tests/api-test lspcidrake.static pciclass.cpp usbclass.cpp $(binaries) $(libraries)
 
 install: $(binaries) $(libraries)
-	install -d $(DESTDIR)$(bindir) $(DESTDIR)$(libdir)/pkgconfig $(DESTDIR)$(includedir)/ldetect
-	install -m755 $(binaries) $(DESTDIR)$(bindir)
-	cp -a $(libraries) $(DESTDIR)$(libdir)
-	install -m644 $(headers_api) $(DESTDIR)$(includedir)/ldetect
+	install -d "$(DESTDIR)$(bindir)" "$(DESTDIR)$(libdir)/pkgconfig" "$(DESTDIR)$(includedir)/ldetect"
+	install -m755 $(binaries) "$(DESTDIR)$(bindir)"
+	cp -a $(libraries) "$(DESTDIR)$(libdir)"
+	install -m644 $(headers_api) "$(DESTDIR)$(includedir)/ldetect"
 	sed	-e "s#@PREFIX@#$(prefix)#g" \
 	  	-e "s#@LIBDIR@#$(libdir)#g" \
 		-e "s#@INCLUDEDIR@#$(includedir)#g" \
 		-e "s#@REQUIRES@#$(packages)#g" -e "s#@VERSION@#$(VERSION)#g" \
-		ldetect.pc.in > $(DESTDIR)$(libdir)/pkgconfig/ldetect.pc
+		ldetect.pc.in > "$(DESTDIR)$(libdir)/pkgconfig/ldetect.pc"
 
 dist: dist-git
 	git tag $(NAME)-$(VERSION)
