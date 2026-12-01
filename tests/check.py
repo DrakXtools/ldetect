@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
     # product at EOF. Include a product name longer than two read blocks.
     ids = base / "ids"
     put(ids, "#" + "x" * 8188 + "\n"
-        "1234  Database Vendor\r\n\tffff  First spelling\n"
+        "1234  Database Vendor\r\n\r\n\tffff  First spelling\n"
         "\tabcd  " + "X" * 17000 + "\r\n"
         "\t\t123  Nested interface\n"
         "abcd  Different vendor\n\t1234  Not ours\n"
