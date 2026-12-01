@@ -18,10 +18,18 @@ constexpr unsigned configSpaceSize = 64;
 namespace ldetect {
 
 std::string pciEntry::verbose() const {
-    std::string result = " (vendor:" + hexFmt(vendor, 4, false) + " device:" + hexFmt(device, 4, false);
-    if (subvendor != 0xffff || subdevice != 0xffff)
-        result += " subv:" + hexFmt(subvendor, 4, false) + " subd:" + hexFmt(subdevice, 4, false);
-    return result + ")";
+    const bool subsystem = subvendor != 0xffff || subdevice != 0xffff;
+    std::string result;
+    result.reserve(subsystem ? sizeof(" (vendor:ffff device:ffff subv:ffff subd:ffff)") - 1
+                             : sizeof(" (vendor:ffff device:ffff)") - 1);
+    result.append(" (vendor:").append(hexFmt(vendor, 4, false));
+    result.append(" device:").append(hexFmt(device, 4, false));
+    if (subsystem) {
+        result.append(" subv:").append(hexFmt(subvendor, 4, false));
+        result.append(" subd:").append(hexFmt(subdevice, 4, false));
+    }
+    result.push_back(')');
+    return result;
 }
 
 std::string pciEntry::rev() const {
