@@ -62,6 +62,12 @@ int main(int argc, char **argv) {
     }
     usb.findModules("usbtable", true);
     require(usb[0].text == "Policy description with spaces", "requested USB policy description");
+    auto configuration = std::string(std::getenv("LDETECT_SYSFS_ROOT")) +
+                         "/bus/usb/devices/10-2/bConfigurationValue";
+    std::ofstream(configuration) << "0\n";
+    usb.probe();
+    require(usb.size() == 1 && usb[0].class_id == 0x090001, "USB class without an active interface");
+    std::ofstream(configuration) << "1\n";
     require(ldetect::usb_class2text(0x030102).prot_text == "Mouse", "USB protocol lookup");
     require(ldetect::usb_class2text(0xff0102).class_text.empty(), "vendor-specific USB class");
     ldetect::dmi dmi;

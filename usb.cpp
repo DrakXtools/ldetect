@@ -59,6 +59,15 @@ void usb::probe() {
         e.text += product.empty() ? readLine(paths[i] + "product") : product;
     }
     findModules("usbtable", false);
+    // Unconfigured devices can expose a device class before any interface exists.
+    for (std::size_t i = 0; i < _entries.size(); ++i) {
+        if (_entries[i].class_id) continue;
+        uint8_t cls, sub = 0, proto = 0;
+        if (!parseNumber(readLine(paths[i] + "bDeviceClass"), cls, 16) || !cls) continue;
+        parseNumber(readLine(paths[i] + "bDeviceSubClass"), sub, 16);
+        parseNumber(readLine(paths[i] + "bDeviceProtocol"), proto, 16);
+        _entries[i].class_id = (uint32_t(cls) << 16) | (sub << 8) | proto;
+    }
 }
 
 namespace {

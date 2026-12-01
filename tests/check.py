@@ -94,6 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
     usb = sysfs / "bus/usb/devices"
     for field, value in {"idVendor": "1234", "idProduct": "5678", "busnum": "10",
                          "devnum": "12", "devpath": "2", "bConfigurationValue": "1",
+                         "bDeviceClass": "09", "bDeviceSubClass": "00", "bDeviceProtocol": "01",
                          "bNumInterfaces": "1", "product": "Sysfs Product"}.items():
         put(usb / "10-2" / field, value + "\n")
     for field, value in {"bInterfaceClass": "03", "bInterfaceSubClass": "01",
