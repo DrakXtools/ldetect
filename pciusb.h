@@ -25,6 +25,10 @@ namespace ldetect {
 		subvendor(0xffff), subdevice(0xffff), class_id(0),
 		bus(0xff), pciusb_device(0xff),
 		already_found(false) {};
+	    pciusbEntry(const pciusbEntry &) = default;
+	    pciusbEntry &operator=(const pciusbEntry &) = default;
+	    pciusbEntry(pciusbEntry &&) = default;
+	    pciusbEntry &operator=(pciusbEntry &&) = default;
 	    virtual ~pciusbEntry() {}
 
 	    std::string module;

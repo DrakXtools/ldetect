@@ -22,6 +22,10 @@ namespace ldetect {
 	    entry(const std::string &module, const std::string &text) EXPORTED :
 		module(module), kmodules(), text(text) {}
 	    entry() : module(), kmodules(), text() {}
+	    entry(const entry &) = default;
+	    entry &operator=(const entry &) = default;
+	    entry(entry &&) = default;
+	    entry &operator=(entry &&) = default;
 	    virtual ~entry() {}
 
 	    std::string module;

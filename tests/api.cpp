@@ -6,6 +6,11 @@
 #include <fstream>
 #include <iostream>
 #include <typeinfo>
+#include <type_traits>
+
+static_assert(std::is_nothrow_move_constructible_v<ldetect::entry>);
+static_assert(std::is_nothrow_move_constructible_v<ldetect::pciEntry>);
+static_assert(std::is_nothrow_move_constructible_v<ldetect::usbEntry>);
 
 static void require(bool condition, const char *message) {
     if (!condition) { std::cerr << message << '\n'; std::exit(1); }
