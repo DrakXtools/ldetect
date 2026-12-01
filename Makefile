@@ -168,7 +168,9 @@ $(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(PCI_HEA
 	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
 		$(PYTHON) "$<" "$$tmp" "$(dir $(PCI_HEADERS))pci.h" "$(PCI_HEADERS)" && mv -f "$$tmp" "$@"
 
-$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(USB_IDS)
+# Make parses spaces in prerequisites before the shell sees the quoted path.
+ldetect_space := $(subst ,, )
+$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(subst $(ldetect_space),\$(ldetect_space),$(USB_IDS))
 	@test -f "$(USB_IDS)" || { echo "Set USB_IDS to the usb.ids database" >&2; exit 1; }
 	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
 		perl "$<" "$(USB_IDS)" > "$$tmp" && mv -f "$$tmp" "$@"
