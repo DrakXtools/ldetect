@@ -163,14 +163,17 @@ run: lspcidrake
 	LD_LIBRARY_PATH=$(PWD)  ./lspcidrake
 endif
 
-$(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(PCI_HEADERS) $(if $(PCI_HEADERS),$(dir $(PCI_HEADERS))pci.h)
-	@test -n "$(PCI_HEADERS)" || { echo "Set PCI_HEADERS to pci/header.h from libpci-dev" >&2; exit 1; }
-	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
-		$(PYTHON) "$<" "$$tmp" "$(dir $(PCI_HEADERS))pci.h" "$(PCI_HEADERS)" && mv -f "$$tmp" "$@"
-
 # Make parses spaces in prerequisites before the shell sees the quoted path.
 ldetect_space := $(subst ,, )
-$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(subst $(ldetect_space),\$(ldetect_space),$(USB_IDS))
+ldetect_prerequisite = $(subst $(ldetect_space),\$(ldetect_space),$(1))
+pci_api_header := $(if $(PCI_HEADERS),$(shell dirname -- "$(PCI_HEADERS)")/pci.h)
+
+$(ldetect_srcdir)/pciclass.cpp: $(ldetect_srcdir)/generate_pciclass.py $(call ldetect_prerequisite,$(PCI_HEADERS)) $(call ldetect_prerequisite,$(pci_api_header))
+	@test -n "$(PCI_HEADERS)" || { echo "Set PCI_HEADERS to pci/header.h from libpci-dev" >&2; exit 1; }
+	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
+		$(PYTHON) "$<" "$$tmp" "$(pci_api_header)" "$(PCI_HEADERS)" && mv -f "$$tmp" "$@"
+
+$(ldetect_srcdir)/usbclass.cpp: $(ldetect_srcdir)/generate_usbclass.pl $(call ldetect_prerequisite,$(USB_IDS))
 	@test -f "$(USB_IDS)" || { echo "Set USB_IDS to the usb.ids database" >&2; exit 1; }
 	@tmp="$@.$$$$.tmp"; trap 'rm -f "$$tmp"' 0; \
 		perl "$<" "$(USB_IDS)" > "$$tmp" && mv -f "$$tmp" "$@"
