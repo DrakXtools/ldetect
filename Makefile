@@ -113,6 +113,7 @@ check: tests/api-test lspcidrake
 	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py --cli --perl
 
 clean:
+	@if test -f perl/Makefile; then $(MAKE) -C perl realclean; fi
 	rm -f *~ *.o *.d tests/api-test lspcidrake.static pciclass.cpp usbclass.cpp $(binaries) $(libraries)
 
 install: $(binaries) $(libraries)
