@@ -9,7 +9,7 @@ namespace ldetect {
 class igzstream final : public std::istream {
     class buffer final : public std::streambuf {
     public:
-        explicit buffer(const char *path) : file(gzopen(path, "rb")) {}
+        explicit buffer(const char *path) : file(gzopen(path, "rbe")) {}
         buffer(const buffer &) = delete;
         buffer &operator=(const buffer &) = delete;
         ~buffer() override { if (file) gzclose(file); }
