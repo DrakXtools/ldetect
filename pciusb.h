@@ -4,6 +4,7 @@
 #include <iostream>
 #include <iomanip>
 #include <string>
+#include <utility>
 #include <ostream>
 #include <sstream>
 #include <fstream>
@@ -19,7 +20,8 @@ namespace ldetect {
     class pciusbEntry {
 	public:
 	    pciusbEntry(std::string module = "", std::string text= "", std::string class_type = "", std::string card = "") :
-		module(module), kmodules(), text(text), class_type(class_type), card(card),
+		module(std::move(module)), kmodules(), text(std::move(text)),
+		class_type(std::move(class_type)), card(std::move(card)),
 		vendor(0xffff), device(0xffff),
 
 		subvendor(0xffff), subdevice(0xffff), class_id(0),
