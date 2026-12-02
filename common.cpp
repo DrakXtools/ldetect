@@ -51,7 +51,8 @@ std::string hexFmt(uint32_t value, unsigned width, bool prefix) {
     std::string result = prefix ? "0x" : "";
     unsigned length = end - digits;
     if (width > length) result.append(width - length, '0');
-    return result.append(digits, end);
+    result.append(digits, end);
+    return result;
 }
 
 instream i_open(const std::string &path) {
