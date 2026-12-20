@@ -8,7 +8,7 @@ jobs:
         whole-program: [0, 1]
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y g++-14 libpci-dev libkmod-dev zlib1g-dev usb.ids
+      - run: sudo apt-get update && sudo apt-get install -y g++-14 libpci-dev libkmod-dev zlib1g-dev usb.ids python3-dev
       - run: make -j2 all check CXX=g++-14 WHOLE_PROGRAM=${{ matrix.whole-program }}
       - name: Check plain-table build with packager CPPFLAGS
         if: matrix.whole-program == 1

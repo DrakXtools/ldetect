@@ -140,3 +140,6 @@ with tempfile.TemporaryDirectory() as tmp:
             LDetect::get_pci_description(0x1234, 0x5678);
             die "PCI description" unless defined($name) && $name =~ /[|]/;
         """], cwd=root / "perl", env=env, check=True, timeout=15)
+    if "--python" in sys.argv:
+        subprocess.run([sys.executable, root / "tests/python_binding.py"], check=True, timeout=75,
+                       env=dict(env, PYTHONPATH=str(root / "python")))

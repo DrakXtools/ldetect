@@ -1,6 +1,6 @@
 # ldetect
 
-Linux hardware detection for DrakX. The C++ library, Perl XS binding and
+Linux hardware detection for DrakX. The C++ library, Perl XS and CPython bindings, and
 `lspcidrake` identify PCI, USB, DMI and HID devices and resolve kernel modules.
 
 ## Build and test
@@ -29,3 +29,32 @@ For an alternate sysfs tree, set `LDETECT_SYSFS_ROOT`. `LDETECT_USB_IDS`
 overrides the USB names file at runtime. `SHARE_PATH` selects the directory
 containing the distribution's `ldetect-lst/` policy tables. PCI enumeration
 uses libpci, or a procfs PCI directory supplied to `lspcidrake -p`.
+
+## Python binding
+
+Install the CPython development headers for the interpreter you select with
+`PYTHON` (default `python3`). Build with `make python-binding`. For a staged
+installation run `make install install-python DESTDIR="$PWD/stage"`.
+`install-python` installs the extension into the interpreter's platform package
+directory under `prefix`; packagers can override `PYTHON_PLATLIB`. The module
+links to the installed shared libldetect.
+
+```python
+import ldetect
+
+for device in ldetect.usb_probe():
+    print(device["description"], device["driver"])
+```
+
+`pci_probe()`, `usb_probe()`, `dmi_probe()` and `hid_probe()` return fresh lists
+of dictionaries using the Perl field names. IDs are integers, `is_pciexpress`
+is a boolean, and text uses UTF-8 with surrogateescape for non-UTF-8 device
+names. `get_pci_description(vendor_id, device_id)` takes two unsigned 16-bit IDs
+and returns a string. `usb_class2text(class_id)` takes an unsigned 32-bit ID
+and returns a tuple of class, subclass and protocol names.
+
+To try the build before installation:
+
+```sh
+PYTHONPATH="$PWD/python" LD_LIBRARY_PATH="$PWD" python3 -c 'import ldetect; print(ldetect.hid_probe())'
+```
