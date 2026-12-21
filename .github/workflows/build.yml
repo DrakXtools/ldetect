@@ -26,3 +26,16 @@ jobs:
           LDFLAGS="-fsanitize=address,undefined"
         env:
           UBSAN_OPTIONS: halt_on_error=1
+  scanner-portability:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y g++-mipsel-linux-gnu qemu-user
+      - name: Exercise the USB names parser on MIPSel and pre-AVX x86-64
+        run: |
+          sources=(tests/usb-lines.cpp usbnames.cpp common.cpp)
+          flags=(-std=gnu++23 -Os -static -DLDETECT_NO_ZLIB -I.)
+          mipsel-linux-gnu-g++ "${flags[@]}" "${sources[@]}" -o "$RUNNER_TEMP/usb-lines-mipsel"
+          qemu-mipsel "$RUNNER_TEMP/usb-lines-mipsel" "$RUNNER_TEMP/usb.ids"
+          g++ "${flags[@]}" "${sources[@]}" -o "$RUNNER_TEMP/usb-lines-x86"
+          qemu-x86_64 -cpu Nehalem "$RUNNER_TEMP/usb-lines-x86" "$RUNNER_TEMP/usb.ids"

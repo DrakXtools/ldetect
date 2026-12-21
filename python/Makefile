@@ -1,6 +1,6 @@
 PYTHON ?= python3
 CXXSTD ?= -std=gnu++26
-CXXFLAGS ?= -O2 -Wall -Wextra
+CXXFLAGS ?= -Os -Wall -Wextra
 prefix ?= /usr
 
 # Query the interpreter that will actually import the module (including venvs).

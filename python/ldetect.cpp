@@ -82,12 +82,16 @@ template<class Bus>
 PyObject *probe(PyObject *) {
     Bus bus;
     bus.probe();
-    owned result(PyList_New(0));
+    if (bus.size() > static_cast<std::size_t>(PY_SSIZE_T_MAX))
+        return PyErr_NoMemory();
+    const auto count = static_cast<Py_ssize_t>(bus.size());
+    owned result(PyList_New(count));
     if (!result) return nullptr;
-    for (std::size_t i = 0; i < bus.size(); ++i) {
+    for (Py_ssize_t i = 0; i < count; ++i) {
         owned item(PyDict_New());
-        if (!item || !fields(item.get(), bus[i]) || PyList_Append(result.get(), item.get()) < 0)
+        if (!item || !fields(item.get(), bus[i]))
             return nullptr;
+        PyList_SET_ITEM(result.get(), i, item.release());
     }
     return result.release();
 }

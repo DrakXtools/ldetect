@@ -30,6 +30,10 @@ overrides the USB names file at runtime. `SHARE_PATH` selects the directory
 containing the distribution's `ldetect-lst/` policy tables. PCI enumeration
 uses libpci, or a procfs PCI directory supplied to `lspcidrake -p`.
 
+On x86, the USB names reader selects AVX2 at runtime when available.
+Other CPUs, including MIPSel, use the portable scanner. Set
+`LDETECT_DISABLE_AVX2=1` to exercise the portable path on an AVX2 host.
+
 ## Python binding
 
 Install the CPython development headers for the interpreter you select with

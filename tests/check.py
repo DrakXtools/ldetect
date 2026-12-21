@@ -37,6 +37,9 @@ def check_large_pci_class_table(base):
 with tempfile.TemporaryDirectory() as tmp:
     base = Path(tmp)
     check_large_pci_class_table(base)
+    for disable in ("0", "1"):
+        subprocess.run([root / "tests/usb-lines", base / "alignment.ids"], check=True,
+                       env=dict(os.environ, LDETECT_DISABLE_AVX2=disable), timeout=15)
     proc = base / "proc"
     put(proc / "devices", "".join(f"{slot << 3:04x} 12345678 0 0 0 0 0 0 0\n"
                                   for slot in range(4)))
