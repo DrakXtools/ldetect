@@ -101,20 +101,26 @@ libldetect.so: $(lib_major)
 libldetect.a: $(lib_objs)
 	$(AR) rcs $@ $^
 
-.PHONY: all check check-cxx clean install
-tests/api-test: tests/api.cpp libldetect.so $(headers_api)
-	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -I. -o $@ $< -L. -lldetect
+.PHONY: all check check-cxx clean install python-binding install-python
 
-check-cxx: tests/api-test
+python-binding install-python: libldetect.so
+	$(MAKE) -C python $(if $(filter install-python,$@),install,all) PYTHON="$(PYTHON)" CXX="$(CXX)" CXXSTD="$(CXXSTD)" prefix="$(prefix)"
+
+tests/api-test: tests/api.cpp
+tests/usb-lines: tests/usb-lines.cpp
+tests/api-test tests/usb-lines: libldetect.so $(headers_api)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(LDFLAGS) -I. -o $@ $(filter %.cpp,$^) -L. -lldetect
+
+check-cxx: tests/api-test tests/usb-lines
 	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py
 
-check: tests/api-test lspcidrake
+check: tests/api-test tests/usb-lines lspcidrake python-binding
 	cd perl && CXX="$(CXX)" CXXSTD="$(CXXSTD)" perl Makefile.PL && $(MAKE)
-	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py --cli --perl
+	LD_LIBRARY_PATH="$(CURDIR):$$LD_LIBRARY_PATH" $(PYTHON) tests/check.py --cli --perl --python
 
 clean:
 	@if test -f perl/Makefile; then $(MAKE) -C perl realclean; fi
-	rm -f *~ *.o *.d tests/api-test lspcidrake.static pciclass.cpp usbclass.cpp $(binaries) $(libraries)
+	rm -f *~ *.o *.d python/ldetect*.so tests/api-test tests/usb-lines lspcidrake.static pciclass.cpp usbclass.cpp $(binaries) $(libraries)
 
 install: $(binaries) $(libraries)
 	install -d "$(DESTDIR)$(bindir)" "$(DESTDIR)$(libdir)/pkgconfig" "$(DESTDIR)$(includedir)/ldetect"
